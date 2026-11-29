@@ -60,6 +60,10 @@ function migrate(conn) {
   return true;
 }
 
+// Dropdown values of "Stanje" for a new database without seed.sql
+const DEFAULT_STANJA = ['nismo pisal prof.', 'pisal prof', 'dobil dovoljenje', 'nismo dobil dovoljenja', 'opravili predstavitev',
+  'pišejo test tist teden, probi najdit alternativo če se da'];
+
 let db;
 function openDb() {
   const isNew = !existsSync(DB_PATH);
@@ -67,8 +71,16 @@ function openDb() {
   db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
   if (isNew || !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'teacher'").get()) {
     db.exec(SCHEMA_SQL);
-    db.exec(readFileSync(path.join(__dirname, 'db', 'seed.sql'), 'utf8'));
-    console.log('Nova baza ustvarjena iz db/schema.sql + db/seed.sql:', DB_PATH);
+    // db/seed.sql (school data from the spreadsheet) is optional and not in git
+    const seed = path.join(__dirname, 'db', 'seed.sql');
+    if (existsSync(seed)) {
+      db.exec(readFileSync(seed, 'utf8'));
+      console.log('Nova baza ustvarjena iz db/schema.sql + db/seed.sql:', DB_PATH);
+    } else {
+      const ins = db.prepare('INSERT INTO stanje(label, sort_order) VALUES (?, ?)');
+      DEFAULT_STANJA.forEach((label, i) => ins.run(label, i));
+      console.log('Nova prazna baza (ni db/seed.sql) — podatke dodaj v Nastavitvah ali uvozi .db datoteko:', DB_PATH);
+    }
   } else if (db.prepare('PRAGMA user_version').get().user_version < SCHEMA_VERSION) {
     mkdirSync(BACKUP_DIR, { recursive: true });
     const backup = path.join(BACKUP_DIR, `predstavitve-pred-migracijo-${stamp()}.db`);

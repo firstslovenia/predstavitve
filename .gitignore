@@ -10,3 +10,6 @@ data/
 
 # local editor / Claude settings
 .claude/settings.local.json
+
+# school data from the spreadsheet (teachers, classes, slots) — kept local, not in git
+db/seed.sql

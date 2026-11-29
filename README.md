@@ -7,7 +7,9 @@ Node (plain `http`, no framework) + SQLite (`node:sqlite`, built into Node 22.13
 
 1. `npm start` — open http://localhost:3000
 
-The database is the file `data/predstavitve.db`. On first start it is created from `db/schema.sql` + `db/seed.sql` (the spreadsheet data).
+The database is the file `data/predstavitve.db`. On first start it is created from `db/schema.sql`, plus `db/seed.sql`
+if that file exists. `db/seed.sql` holds the school's data from the spreadsheet (teachers, classes, time slots); it is
+**not in git** (see `.gitignore`). Without it the app starts empty — add data in Nastavitve or import a `.db` file.
 Back up: Nastavitve → **Prenesi kopijo baze** (or copy the file). Restore: Nastavitve → **Uvozi bazo** — the file is checked
 (SQLite, integrity, all tables/columns of this app) and the current database is first saved to `data/backups/`.
 Start over from the spreadsheet: `npm run db:reset`, then `npm start`.
@@ -24,7 +26,7 @@ Other location: `DB_PATH=/path/to/file.db npm start`.
 **Locally:** `docker compose up -d --build`, then http://localhost:3000
 
 The database is in the named volume `predstavitve-data` (`/app/data` in the container), so it survives updates and
-re-deploys. On first start it is created from the spreadsheet data. To move existing data into the container:
+re-deploys. On first start it is empty (the image has no `db/seed.sql`). To move existing data into the container:
 Nastavitve → **Prenesi kopijo baze** in the old app, then Nastavitve → **Uvozi bazo** in the container.
 The image runs as the unprivileged `node` user, has a health check, and needs no npm packages.
 
