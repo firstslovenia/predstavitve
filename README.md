@@ -13,6 +13,21 @@ Back up: Nastavitve → **Prenesi kopijo baze** (or copy the file). Restore: Nas
 Start over from the spreadsheet: `npm run db:reset`, then `npm start`.
 Other location: `DB_PATH=/path/to/file.db npm start`.
 
+## Docker / Portainer
+
+**Portainer:** Stacks → Add stack → **Repository**
+- Repository URL: `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/master`
+- Compose path: `docker-compose.yml`
+- Deploy. Portainer builds the image from the `Dockerfile` and starts the app on port 3000 (change the host port in
+  `docker-compose.yml` if 3000 is taken). To update later: open the stack → **Pull and redeploy** (tick *Re-pull image and redeploy*).
+
+**Locally:** `docker compose up -d --build`, then http://localhost:3000
+
+The database is in the named volume `predstavitve-data` (`/app/data` in the container), so it survives updates and
+re-deploys. On first start it is created from the spreadsheet data. To move existing data into the container:
+Nastavitve → **Prenesi kopijo baze** in the old app, then Nastavitve → **Uvozi bazo** in the container.
+The image runs as the unprivileged `node` user, has a health check, and needs no npm packages.
+
 ## Sheet → page
 
 | Spreadsheet sheet | Page | Where the logic lives |

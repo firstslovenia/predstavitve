@@ -611,3 +611,10 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => console.log(`Predstavitve: http://localhost:${PORT}`));
+
+// Clean shutdown (docker stop / Ctrl+C): stop accepting requests and close the database
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
+  server.close();
+  try { db.close(); } catch { /* already closed */ }
+  process.exit(0);
+});

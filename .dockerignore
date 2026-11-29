@@ -1,0 +1,11 @@
+.git
+.gitignore
+.claude
+node_modules
+data
+*.db
+*.db-wal
+*.db-shm
+Dockerfile
+docker-compose.yml
+README.md

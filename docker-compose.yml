@@ -1,0 +1,19 @@
+# Portainer: Stacks → Add stack → Repository
+#   Repository URL: https://github.com/firstslovenia/predstavitve
+#   Compose path:   docker-compose.yml
+# or locally: docker compose up -d --build
+services:
+  predstavitve:
+    build: .
+    image: predstavitve:latest
+    container_name: predstavitve
+    restart: unless-stopped
+    ports:
+      - "3000:3000"          # change the left number to use another port on the host
+    environment:
+      TZ: Europe/Ljubljana   # used for backup file names
+    volumes:
+      - predstavitve-data:/app/data   # SQLite database + data/backups
+
+volumes:
+  predstavitve-data:
