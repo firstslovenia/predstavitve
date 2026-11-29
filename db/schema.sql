@@ -1,9 +1,9 @@
--- Predstavitve po razredih — SQLite schema (version 2)
+-- Predstavitve po razredih — SQLite schema (version 3)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 2;
+PRAGMA user_version = 3;
 
 -- App settings (Nastavitve → Omejitve)
 CREATE TABLE setting (
@@ -76,17 +76,11 @@ CREATE TABLE student_lesson (
   subject TEXT,
   teacher TEXT REFERENCES teacher(name) ON UPDATE CASCADE ON DELETE SET NULL,
   alternatives TEXT,        -- JSON: imported parallel group lessons [{subject, teacher, room}], the student picks one
+  manual INTEGER NOT NULL DEFAULT 0 CHECK (manual IN (0, 1)),  -- subject/teacher set by hand (or a group picked): kept on re-import
   jaka INTEGER CHECK (jaka IN (0, 1)),
   opravicilo INTEGER CHECK (opravicilo IN (0, 1)),
+  willing INTEGER NOT NULL DEFAULT 0 CHECK (willing IN (0, 1)),  -- "pripravljen manjkati": added to every presentation at this hour
   PRIMARY KEY (student_name, day_id, period)
-);
-
--- Which group lessons a student attends (remembered across imports). teacher '' = any teacher of that subject.
-CREATE TABLE student_group (
-  student_name TEXT NOT NULL REFERENCES student(name) ON UPDATE CASCADE ON DELETE CASCADE,
-  subject TEXT NOT NULL,
-  teacher TEXT NOT NULL DEFAULT '',
-  PRIMARY KEY (student_name, subject, teacher)
 );
 
 -- Presenters of a class (at most max_presenters per class).

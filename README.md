@@ -63,11 +63,23 @@ The app image runs as the unprivileged `node` user, has a health check, and need
 Stored per hour in each student's timetable (Dijaki → Uredi urnik: **J** and **opr.** in every cell), not on the presenter.
 The Predstavitve page shows the value for the presentation's hour (click it to jump to that hour).
 "Vse ure opravičene" on a student marks every hour as excused. A free hour (`/`) also counts as Jaka = 1, Opravičilo = 1.
-Re-importing from v.sync.si or copying a timetable keeps the student's Jaka / Opravičilo.
+Re-importing from v.sync.si or copying a timetable keeps the student's Jaka / Opravičilo / manjkam.
+
+**manjkam** (pripravljen manjkati, `student_lesson.willing`): ticking it puts the student on every presentation held at that hour
+(the class's chosen slot), filling an empty presenter row first; classes that already have the max presenters are reported.
+Unticking removes the student from the presentations at that hour. When a class's chosen option or slot changes, willing
+students at the new hour are added to that class only — a presenter removed by hand elsewhere is not put back.
+
+## Termini: fill from the timetable
+
+Choosing the day and hour of an option fills Učilnica, Predmet to uro and Učitelj from the class's own timetable on v.sync.si
+(`POST /api/classes/:code/options/:n/fill`); ↻ reads it again. Parallel groups give e.g. `RAOSv / PRAPv` and leave the teacher empty;
+a free hour gives `/`. Teachers missing from the list are added like in the student import.
 
 ## Database versions
 
-`db/schema.sql` carries `PRAGMA user_version`. An older database is migrated automatically on start (a copy is saved to
+`db/schema.sql` carries `PRAGMA user_version` (now 3: per-hour group choice and `manjkam`; the old `student_group` table is gone —
+hours where a group was picked are kept as hand-set). An older database is migrated automatically on start (a copy is saved to
 `data/backups/predstavitve-pred-migracijo-*.db` first), and an older .db file is migrated when imported.
 
 ## Timetable import (v.sync.si)
@@ -77,7 +89,9 @@ Data comes from the easistent-tt API behind v.sync.si: `GET https://182.eatt.syn
 
 - Day labels like `SREDA 2. 12.` are turned into dates and looked up in the right school week; substitutions are included and cancelled lessons count as free.
 - Teachers are matched to the Profesorji list by first initial + surname; unmatched ones are added under their short name (rename them in Nastavitve — the rename carries over everywhere).
-- Hours with parallel groups are yellow: pick the student's group once and it applies to every hour with that group, also on the next import.
+- Hours with parallel groups are peach until a group is picked. The choice is per hour (`— nič —` clears it again).
+  Under the dropdown, any subject and any teacher from the list can be typed instead (in every hour).
+  Hours set by hand (`student_lesson.manual = 1`) are kept on the next import; the other hours are replaced.
 - After an import, an empty hour counts as free (`/`).
 
 ## Differences from the spreadsheet
