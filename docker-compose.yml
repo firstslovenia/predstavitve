@@ -6,6 +6,7 @@ services:
   predstavitve:
     build: .
     image: predstavitve:latest
+    pull_policy: build       # rebuild the image on every deploy / "Pull and redeploy"
     container_name: predstavitve
     restart: unless-stopped
     ports:

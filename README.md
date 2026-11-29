@@ -21,7 +21,8 @@ Other location: `DB_PATH=/path/to/file.db npm start`.
 - Repository URL: `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/master`
 - Compose path: `docker-compose.yml`
 - Deploy. Portainer builds the image from the `Dockerfile` and starts the app on port 3000 (change the host port in
-  `docker-compose.yml` if 3000 is taken). To update later: open the stack → **Pull and redeploy** (tick *Re-pull image and redeploy*).
+  `docker-compose.yml` if 3000 is taken). To update later: open the stack → **Pull and redeploy**.
+  `pull_policy: build` makes every deploy rebuild the image from the latest code; the database volume is kept.
 
 **Locally:** `docker compose up -d --build`, then http://localhost:3000
 
