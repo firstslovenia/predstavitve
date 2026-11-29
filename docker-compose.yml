@@ -1,7 +1,9 @@
 # Portainer: Stacks → Add stack → Repository
 #   Repository URL: https://github.com/firstslovenia/predstavitve
 #   Compose path:   docker-compose.yml
-# or locally: docker compose up -d --build
+#   Environment variables: DOMAIN = your domain (e.g. predstavitve.example.si)
+# The app is then at https://DOMAIN — Caddy gets and renews the Let's Encrypt certificate itself.
+# Needs: DNS A record DOMAIN → this server, ports 80 and 443 free and open in the firewall.
 services:
   predstavitve:
     build: .
@@ -9,12 +11,31 @@ services:
     pull_policy: build       # rebuild the image on every deploy / "Pull and redeploy"
     container_name: predstavitve
     restart: unless-stopped
-    ports:
-      - "3000:3000"          # change the left number to use another port on the host
+    expose:
+      - "3000"               # only reachable through Caddy (no plain-HTTP port on the host)
     environment:
       TZ: Europe/Ljubljana   # used for backup file names
     volumes:
       - predstavitve-data:/app/data   # SQLite database + data/backups
 
+  caddy:
+    image: caddy:2-alpine
+    container_name: predstavitve-caddy
+    restart: unless-stopped
+    # HTTPS for DOMAIN with an automatic Let's Encrypt certificate; http:// is redirected to https://
+    command: caddy reverse-proxy --from ${DOMAIN:?Set DOMAIN in the stack environment variables} --to predstavitve:3000
+    ports:
+      - "80:80"              # certificate issuing/renewal + redirect to https
+      - "443:443"
+      - "443:443/udp"        # HTTP/3
+    volumes:
+      - caddy-data:/data     # certificates (keep this volume, or Caddy has to request new ones)
+      - caddy-config:/config
+    depends_on:
+      predstavitve:
+        condition: service_healthy
+
 volumes:
   predstavitve-data:
+  caddy-data:
+  caddy-config:

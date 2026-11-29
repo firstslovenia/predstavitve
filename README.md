@@ -15,21 +15,25 @@ Back up: Nastavitve → **Prenesi kopijo baze** (or copy the file). Restore: Nas
 Start over from the spreadsheet: `npm run db:reset`, then `npm start`.
 Other location: `DB_PATH=/path/to/file.db npm start`.
 
-## Docker / Portainer
+## Docker / Portainer (HTTPS)
 
-**Portainer:** Stacks → Add stack → **Repository**
-- Repository URL: `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/master`
-- Compose path: `docker-compose.yml`
-- Deploy. Portainer builds the image from the `Dockerfile` and starts the app on port 3000 (change the host port in
-  `docker-compose.yml` if 3000 is taken). To update later: open the stack → **Pull and redeploy**.
-  `pull_policy: build` makes every deploy rebuild the image from the latest code; the database volume is kept.
+The stack has two containers: the app, and **Caddy**, which serves it on `https://DOMAIN` and gets / renews a
+Let's Encrypt certificate automatically (`http://` is redirected to `https://`). The app's port 3000 is not published.
 
-**Locally:** `docker compose up -d --build`, then http://localhost:3000
+1. **Cloudflare → DNS:** add an `A` record `DOMAIN` → the server's IP, proxy status **DNS only** (grey cloud).
+   (You can switch to *Proxied* later; then set SSL/TLS mode to **Full (strict)**.)
+2. Ports **80** and **443** must be free on the server and open in its firewall.
+3. **Portainer:** Stacks → Add stack → **Repository**
+   - Repository URL `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/master`, compose path `docker-compose.yml`
+   - **Environment variables:** `DOMAIN` = your domain, e.g. `predstavitve.example.si` (the deploy fails with a clear message without it)
+   - Deploy, then open `https://DOMAIN` (the first certificate takes a few seconds).
+4. Update later: stack → **Pull and redeploy** — `pull_policy: build` rebuilds the app from the latest code.
 
-The database is in the named volume `predstavitve-data` (`/app/data` in the container), so it survives updates and
-re-deploys. On first start it is empty (the image has no `db/seed.sql`). To move existing data into the container:
-Nastavitve → **Prenesi kopijo baze** in the old app, then Nastavitve → **Uvozi bazo** in the container.
-The image runs as the unprivileged `node` user, has a health check, and needs no npm packages.
+Volumes: `predstavitve-data` = database (+ backups), `caddy-data` = certificates. Keep both when redeploying.
+On first start the database is empty (the image has no `db/seed.sql`) — import a `.db` in Nastavitve → **Uvozi bazo**.
+The app image runs as the unprivileged `node` user, has a health check, and needs no npm packages.
+
+**Locally:** `DOMAIN=localhost docker compose up -d --build`, then https://localhost (Caddy's local certificate → browser warning).
 
 ## Sheet → page
 
