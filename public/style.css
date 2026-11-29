@@ -65,3 +65,5 @@ td select.flag { min-width: 3.5em; width: 3.5em; }
 .timetable td.focus { outline: 3px solid #1a5fb4; outline-offset: -3px; }
 label.inline { flex-direction: row !important; align-items: center; gap: 4px; }
 .controls input[type=checkbox] { min-width: 0; width: auto; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; font-family: system-ui, sans-serif; }
+.chip { padding: 2px 6px; border-radius: 3px; font-weight: 600; font-size: 13px; }

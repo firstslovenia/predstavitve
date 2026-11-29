@@ -343,16 +343,16 @@ async function pageProfesor(root) {
 }
 
 // =====================================================================
-// Profesorji za tepst — sheet "ProfesorjiZaTepst"
+// Manjkajoča opravičila — sheet "ProfesorjiZaTepst"
 // =====================================================================
-async function pageTepst(root) {
+async function pageManjkajoca(root) {
   const rows = await get('/api/teachers-to-nag');
-  root.replaceChildren(el('h2', {}, 'Profesorji za tepst'),
+  root.replaceChildren(el('h2', {}, 'Manjkajoča opravičila'),
     el('p', {}, 'Profesorji dijakov, ki verjetno lahko predstavljajo (Jaka = 1), a še nimajo opravičila.'),
     el('table', {},
       el('thead', {}, el('tr', {}, el('th', {}, 'Profesor'), el('th', {}, 'Dijaki'))),
       el('tbody', {}, rows.length ? rows.map(r => el('tr', {}, el('td', {}, r.profesor), el('td', {}, r.students)))
-        : el('tr', {}, el('td', { colspan: 2 }, 'Nikogar ni treba tepst.')))));
+        : el('tr', {}, el('td', { colspan: 2 }, 'Vsa opravičila so urejena.')))));
 }
 
 // =====================================================================
@@ -570,9 +570,13 @@ async function pageNastavitve(root) {
       const sm = parseSpec(gSmer.value, 'letter'), le = parseSpec(gLet.value, 'num'), od = parseSpec(gOdd.value, 'letter');
       generated = sm.flatMap(a => le.flatMap(b => od.map(c => a + b + c)));
       const fresh = generated.filter(c => !existing.has(c));
-      gPreview.textContent = generated.length
-        ? `${generated.length} kombinacij: ${generated.join(', ')}\nNovih: ${fresh.length}${fresh.length < generated.length ? ` (${generated.length - fresh.length} jih že obstaja)` : ''}`
-        : '';
+      // existing classes green, new ones red
+      gPreview.replaceChildren(...(generated.length ? [
+        el('div', { class: 'chips' }, generated.map(c => el('span', { class: 'chip ' + (existing.has(c) ? 'c-green' : 'c-red'),
+          title: existing.has(c) ? 'Že obstaja — se preskoči' : 'Nov — bo ustvarjen' }, c))),
+        el('div', {}, `${generated.length} kombinacij — novih: ${fresh.length}, že obstaja: ${generated.length - fresh.length}`),
+        legend([['c-green', 'Že obstaja (se preskoči)'], ['c-red', 'Nov (bo ustvarjen)']]),
+      ] : []));
     } catch (e) { generated = []; gPreview.textContent = '✗ ' + e.message; }
   };
   [gSmer, gLet, gOdd].forEach(i => i.addEventListener('input', preview));
@@ -640,7 +644,7 @@ async function pageNastavitve(root) {
 
 // ---------- router ----------
 const pages = { dijaki: pageDijaki, termini: pageTermini, predstavitve: pagePredstavitve, urnik: pageUrnik, dijak: pageDijak,
-  opravicevanje: pageOpravicevanje, profesor: pageProfesor, tepst: pageTepst, nastavitve: pageNastavitve };
+  opravicevanje: pageOpravicevanje, profesor: pageProfesor, manjkajoca: pageManjkajoca, tepst: pageManjkajoca /* old link */, nastavitve: pageNastavitve };
 
 async function route() {
   const name = location.hash.slice(1) || 'termini';

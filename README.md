@@ -23,7 +23,7 @@ Other location: `DB_PATH=/path/to/file.db npm start`.
 | UrnikDijaka | Urnik dijaka | `GET /api/student-schedule` |
 | UrnikOpravičevanje | Opravičevanje | `GET /api/excuses` |
 | UrnikProfesorja | Urnik profesorja | `GET /api/teacher-schedule` |
-| ProfesorjiZaTepst | Profesorji za tepst | `GET /api/teachers-to-nag` |
+| ProfesorjiZaTepst | Manjkajoča opravičila | `GET /api/teachers-to-nag` |
 | — (new) | Dijaki | tables `student` (oddelek, razrednik), `student_lesson` (timetable) |
 | Profesorji, Urnik header, Stanje list | Nastavitve | tables `teacher`, `day`, `stanje` |
 | DijakiPredstavitve / SeznamZaPrfesorje (sistemska) | — | view `v_presenter` |
