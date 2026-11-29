@@ -1,0 +1,99 @@
+// Import student timetables from the easistent-tt API behind v.sync.si
+// (https://github.com/MaticBabnik/easistent-tt). GET /all?week=N returns every class's lessons for that week.
+const BASE = process.env.EATT_URL || 'https://182.eatt.sync.si';
+const CACHE_MS = 5 * 60 * 1000;
+const cache = new Map(); // key -> { at, data }
+
+async function fetchWeek(week) {
+  const key = week ?? 'current';
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.data;
+  const url = new URL('/all', BASE);
+  if (week != null) url.searchParams.set('week', String(week));
+  let res;
+  for (let attempt = 1; ; attempt++) {   // one retry: the API is sometimes slow or briefly unreachable
+    try { res = await fetch(url, { headers: { 'User-Agent': 'predstavitve-timetable-import' }, signal: AbortSignal.timeout(20000) }); break; }
+    catch (e) { if (attempt >= 2) throw new Error('v.sync.si trenutno ni dosegljiv — poskusi znova čez minuto'); }
+  }
+  if (!res.ok) throw new Error(`v.sync.si API vrnil ${res.status}`);
+  const data = await res.json();
+  cache.set(key, { at: Date.now(), data });
+  return data;
+}
+
+// API dates are local midnight sent as UTC ("2026-11-29T23:00:00Z" = 30. 11.) → "2026-11-30"
+const isoDay = t => new Date(new Date(t).getTime() + 12 * 3600e3).toISOString().slice(0, 10);
+const DAY_MS = 86400e3;
+
+// "SREDA 2. 12." → "2026-12-02" (year chosen closest to the reference date)
+function labelToIso(label, refIso) {
+  const m = String(label).match(/(\d{1,2})\.\s*(\d{1,2})/);
+  if (!m) return null;
+  const ref = new Date(refIso + 'T12:00:00Z');
+  let best = null;
+  for (const y of [ref.getUTCFullYear() - 1, ref.getUTCFullYear(), ref.getUTCFullYear() + 1]) {
+    const d = new Date(Date.UTC(y, Number(m[2]) - 1, Number(m[1]), 12));
+    if (!best || Math.abs(d - ref) < Math.abs(best - ref)) best = d;
+  }
+  return best.toISOString().slice(0, 10);
+}
+
+// Map our day rows → { dayId: { week, dayIndex } } using the API's week numbering.
+async function resolveDays(days) {
+  const cur = await fetchWeek(null);
+  const monday0 = new Date(isoDay(cur.week.dates[0]) + 'T12:00:00Z');
+  const out = {}, unknown = [];
+  for (const d of days) {
+    const iso = labelToIso(d.label, monday0.toISOString().slice(0, 10));
+    if (!iso) { unknown.push(d.label); continue; }
+    const week = cur.currentWeek + Math.floor((new Date(iso + 'T12:00:00Z') - monday0) / (7 * DAY_MS));
+    const data = await fetchWeek(week);
+    const dayIndex = data.week.dates.map(isoDay).indexOf(iso);
+    if (dayIndex < 0) { unknown.push(d.label); continue; }
+    out[d.id] = { week, dayIndex };
+  }
+  return { map: out, unknown };
+}
+
+const norm = s => String(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[-.]/g, ' ').replace(/\s+/g, ' ').trim();
+
+// API teacher "M. Markoja Šubara" → our "Manuela Markoja Šubara" (first initial + surname). null if not unique.
+function matchTeacher(apiTeacher, ourNames) {
+  const parts = norm(apiTeacher.fullName || apiTeacher.short).split(' ');
+  const initial = parts[0][0], surname = parts.slice(1).join(' ');
+  if (!surname || !/[a-z]/.test(initial)) return null;
+  const find = s => ourNames.filter(n => { const x = norm(n); return x.startsWith(initial) && x.endsWith(' ' + s); });
+  let hits = find(surname);
+  // double surname in the API ("S. Zver Szücs") vs single in our list ("Sonja Zver")
+  if (!hits.length && surname.includes(' ')) hits = find(surname.split(' ')[0]);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+/**
+ * Lessons of one class on our days.
+ * Returns { lessons: [{day_id, period, options:[{subject, teacher, apiTeacher, room}]}], unknownDays, className }
+ * Cancelled lessons are dropped (that hour is free).
+ */
+export async function classLessons(className, days, ourTeachers) {
+  const { map, unknown } = await resolveDays(days);
+  const lessons = [];
+  let classKey = null;
+  for (const [dayId, { week, dayIndex }] of Object.entries(map)) {
+    const data = await fetchWeek(week);
+    const cls = data.classes.find(c => norm(c.display) === norm(className));
+    if (!cls) throw new Error(`Oddelka "${className}" ni na v.sync.si`);
+    classKey = cls.key;
+    const teachers = new Map(data.teachers.map(t => [t.key, t]));
+    const bySlot = new Map();
+    for (const e of data.week.events) {
+      if (e.classKey !== cls.key || e.dayIndex !== dayIndex || e.flags.includes('CANCELED')) continue;
+      const t = teachers.get(e.teacherKey);
+      const opt = { subject: e.title.short, apiTeacher: t ? t.short : e.teacherKey, teacher: t ? matchTeacher(t, ourTeachers) : null, room: e.classroomKey };
+      const period = e.periodIndex + 1; // API period 0 = our 1. ura (7:30)
+      if (!bySlot.has(period)) bySlot.set(period, []);
+      bySlot.get(period).push(opt);
+    }
+    for (const [period, options] of bySlot) lessons.push({ day_id: Number(dayId), period, options });
+  }
+  return { lessons, unknownDays: unknown, classKey };
+}

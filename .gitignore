@@ -1,0 +1,12 @@
+node_modules/
+
+# SQLite database, its WAL files and backups (data/predstavitve.db, data/backups/)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# local editor / Claude settings
+.claude/settings.local.json
