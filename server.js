@@ -6,6 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { classLessons, labelToIso, periodTimes } from './eatt.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -62,6 +63,14 @@ function migrate(conn) {
     if (oldTables.includes('stanje') && !cols('old__stanje').includes('color')) stanjeDefaults(conn);
     // v4 → v5: a stanje can mean "opravljeno"; period times start from the school's bell times (schema defaults)
     else if (oldTables.includes('stanje') && !cols('old__stanje').includes('done')) doneDefaults(conn);
+    // v5 → v6: "vse ure opravičene" is gone — the hours of that student's presentations become excused instead
+    if (oldTables.includes('student') && cols('old__student').includes('all_excused')) {
+      conn.exec(`INSERT INTO student_lesson(student_name, day_id, period, opravicilo)
+        SELECT p.student_name, v.day_id, v.period, 1
+        FROM presenter p JOIN v_class_slot v ON v.code = p.class_code JOIN old__student s ON s.name = p.student_name
+        WHERE s.all_excused = 1 AND v.day_id IS NOT NULL AND v.period IS NOT NULL
+        ON CONFLICT(student_name, day_id, period) DO UPDATE SET opravicilo = 1`);
+    }
     for (const t of oldTables) conn.exec(`DROP TABLE "old__${t}"`);
     const fk = conn.prepare('PRAGMA foreign_key_check').all();
     if (fk.length) throw new Error(`${fk.length} pokvarjenih povezav po migraciji`);
@@ -131,6 +140,13 @@ function saveRounds() {
 if (existsSync(ROUNDS_FILE)) rounds = JSON.parse(readFileSync(ROUNDS_FILE, 'utf8'));
 if (!rounds.length) { rounds = [{ id: 1, name: 'Runda 1', file: path.basename(DB_PATH), created_at: new Date().toISOString() }]; saveRounds(); }
 for (const r of rounds) conns.set(r.id, openDbFile(path.join(DATA_DIR, r.file)));
+// Every round's database knows which round it is (round_info), so an import from another round can be noticed
+function stampRound(conn, r, newUid = false) {
+  if (!r.uid || newUid) { r.uid = randomUUID(); saveRounds(); }
+  conn.prepare(`INSERT INTO round_info(id, uid, name) VALUES (1, ?, ?)
+    ON CONFLICT(id) DO UPDATE SET uid = excluded.uid, name = excluded.name`).run(r.uid, r.name);
+}
+for (const r of rounds) stampRound(conns.get(r.id), r);
 
 const als = new AsyncLocalStorage();
 const newestRound = () => rounds.reduce((a, b) => (b.id > a.id ? b : a));
@@ -302,7 +318,7 @@ route('PATCH', '/api/classes/:code', async ({ code }, body) => {
   }
   const [sql, params] = buildUpdate('class', body,
     { code: v => { const s = empty(v); if (!s) throw new HttpError(400, 'Manjka oddelek'); return s; },
-      stanje: empty, chosen_option: intOrNull, jaka_lahko: v => !!v },
+      stanje: empty, chosen_option: intOrNull },
     'code = $1', [code]);
   const rows = await q(sql, params);
   if (!rows.length) throw new HttpError(404, 'Oddelek ne obstaja');
@@ -383,10 +399,19 @@ route('POST', '/api/students', async (_, body) =>
     [required('ime')(body.name), empty(body.student_class), empty(body.razrednik)]))[0]);
 route('PATCH', '/api/students/:name', async ({ name }, body) => {
   const [sql, params] = buildUpdate('student', body,
-    { name: required('ime'), student_class: empty, razrednik: empty, all_excused: v => (v ? 1 : 0) }, 'name = $1', [name]);
+    { name: required('ime'), student_class: empty, razrednik: empty }, 'name = $1', [name]);
   const rows = await q(sql, params);
   if (!rows.length) throw new HttpError(404, 'Dijak ne obstaja');
   return rows[0];
+});
+// Mark the hours of all this student's presentations as excused (Opravičilo = 1)
+route('POST', '/api/students/:name/excuse-presentations', async ({ name }) => {
+  const hours = q(`INSERT INTO student_lesson(student_name, day_id, period, opravicilo)
+    SELECT p.student_name, v.day_id, v.period, 1 FROM presenter p JOIN v_class_slot v ON v.code = p.class_code
+    WHERE p.student_name = $1 AND v.day_id IS NOT NULL AND v.period IS NOT NULL
+    ON CONFLICT(student_name, day_id, period) DO UPDATE SET opravicilo = 1
+    RETURNING day_id, period`, [name]);
+  return { hours: hours.length };
 });
 route('DELETE', '/api/students/:name', async ({ name }) => { await q('DELETE FROM student WHERE name=$1', [name]); return { ok: true }; });
 
@@ -642,7 +667,7 @@ const roundName = (v, exceptId) => {
 route('POST', '/api/rounds', async (_, body) => {
   const name = roundName(body.name);
   const id = Math.max(...rounds.map(r => r.id)) + 1;
-  const round = { id, name, file: `runda-${id}.db`, created_at: new Date().toISOString() };
+  const round = { id, name, file: `runda-${id}.db`, created_at: new Date().toISOString(), uid: randomUUID() };
   const file = roundFile(round), src = roundFile(curRound());
   for (const f of [file, file + '-wal', file + '-shm']) rmSync(f, { force: true });
   const conn = new DatabaseSync(file);
@@ -669,12 +694,14 @@ route('POST', '/api/rounds', async (_, body) => {
   }
   rounds.push(round); saveRounds();
   conns.set(id, conn);
+  stampRound(conn, round);
   return { id, name, created_at: round.created_at };
 });
 route('PATCH', '/api/rounds/:id', async ({ id }, body) => {
   const r = rounds.find(x => x.id === Number(id));
   if (!r) throw new HttpError(404, 'Runda ne obstaja');
   r.name = roundName(body.name, r.id); saveRounds();
+  stampRound(conns.get(r.id), r);
   return { id: r.id, name: r.name, created_at: r.created_at };
 });
 // Delete a round: its database is kept in data/backups/ (not deleted for good)
@@ -707,7 +734,7 @@ route('GET', '/api/db/export', async () => {
 
 // Replace the current round's database with an uploaded .db file (a copy from "Prenesi kopijo baze").
 // The current database is saved to data/backups/ first.
-route('POST', '/api/db/import', async (_, body) => {
+route('POST', '/api/db/import', async (_, body, sp) => {
   if (body.length < 100 || body.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0')
     throw new HttpError(400, 'To ni SQLite baza (.db)');
   const round = curRound(), file = roundFile(round);
@@ -743,6 +770,14 @@ route('POST', '/api/db/import', async (_, body) => {
       up.exec(VIEWS_SQL);
       up.exec('PRAGMA journal_mode = DELETE');
       for (const t of MAIN_TABLES) counts[t] = up.prepare(`SELECT count(*) AS n FROM ${t}`).get().n;
+      // a file from another round (or one without that information) needs a second confirmation
+      const from = up.prepare('SELECT uid, name FROM round_info WHERE id = 1').get();
+      if (from?.uid !== round.uid && sp.get('confirm') !== '1') {
+        throw Object.assign(new HttpError(409, from
+          ? `Ta datoteka je iz runde "${from.name}", ti pa uvažaš v rundo "${round.name}".`
+          : `Ni znano, iz katere runde je ta datoteka (starejša kopija). Uvažaš v rundo "${round.name}".`), { confirm: true });
+      }
+      up.exec('DELETE FROM round_info');   // it belongs to this round now (set again when reopened)
     } finally { up.close(); }
   } catch (e) {
     rmSync(tmp, { force: true });
@@ -757,7 +792,7 @@ route('POST', '/api/db/import', async (_, body) => {
   try {
     for (const f of [file + '-wal', file + '-shm']) rmSync(f, { force: true });
     renameSync(tmp, file);
-  } finally { conns.set(round.id, openDbFile(file)); }   // reopen even if the swap failed, so the app keeps working
+  } finally { conns.set(round.id, openDbFile(file)); stampRound(conns.get(round.id), round); }   // reopen even if the swap failed
   return { ok: true, counts, backup: path.relative(__dirname, backup) };
 }, { raw: true });
 
@@ -825,7 +860,7 @@ const server = http.createServer(async (req, res) => {
     const status = e.status || (known ? 400 : 500);
     const msg = e.status ? e.message : known || 'Napaka na strežniku';
     if (status === 500) console.error(e);
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: msg }));
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: msg, confirm: e.confirm || undefined }));
   }
 });
 

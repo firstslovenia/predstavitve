@@ -114,7 +114,7 @@ function paintColor(td, color) {
   td.style.background = color || '';
   if (!color) { td.style.color = ''; return; }
   const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
-  td.style.color = 0.299 * r + 0.587 * g + 0.114 * b < 140 ? '#fff' : '';   // white text on dark colours
+  td.style.color = 0.299 * r + 0.587 * g + 0.114 * b < 140 ? '#fff' : '#111';   // readable text on the user's colour, in both themes
 }
 
 // Students who are "pripravljen manjkati" at a class's new slot were added to it
@@ -254,8 +254,6 @@ async function pagePredstavitve(root) {
     const statusCells = [
       el('td', { rowspan: span, class: 'num' }, c.zagotovo),
       el('td', { rowspan: span, class: 'num' }, c.verjetno),
-      el('td', { rowspan: span }, el('input', { type: 'checkbox', checked: c.jaka_lahko, 'data-key': `jl-${c.code}`, style: 'width:auto',
-        onchange: async e => { await api('PATCH', `/api/classes/${enc}`, { jaka_lahko: e.target.checked }); refreshClass(c.code); } })),
       el('td', { rowspan: span, class: statusClass(c.status) + ' wide' }, c.status),
     ];
 
@@ -275,7 +273,7 @@ async function pagePredstavitve(root) {
         el('td', { class: cls, title: p.name && !p.subject_at_hour ? 'Dijak nima vnesenega urnika za to uro (Dijaki → Uredi urnik)' : '"/" = prosta ura' },
           p.name && !p.subject_at_hour ? '?' : txt(p.subject_at_hour)),
         flagCell(p.jaka === null ? '–' : String(p.jaka), 'Iz urnika dijaka — klikni za urejanje'),
-        flagCell(p.opravicilo === 1 ? '✓' : '–', p.all_excused ? 'Vse ure opravičene' : 'Iz urnika dijaka — klikni za urejanje'),
+        flagCell(p.opravicilo === 1 ? '✓' : '–', 'Iz urnika dijaka — klikni za urejanje'),
         el('td', { class: cls }, txt(p.razrednik)),
         el('td', { class: cls }, txt(p.profesor)),
         el('td', {}, el('button', { class: 'del', title: 'Odstrani predavatelja', onclick: async () => {
@@ -296,19 +294,19 @@ async function pagePredstavitve(root) {
   }
 
   table.append(el('thead', {},
-    el('tr', {}, el('th', { colspan: 8 }, 'Predstavitev'), el('th', { colspan: 8 }, 'Predavatelji'), el('th', { colspan: 4 }, 'Stanje predavateljev')),
+    el('tr', {}, el('th', { colspan: 8 }, 'Predstavitev'), el('th', { colspan: 8 }, 'Predavatelji'), el('th', { colspan: 3 }, 'Stanje predavateljev')),
     el('tr', {}, ['Oddelek', 'Stanje', 'Opcija', 'Dan', 'Ura', 'Učilnica', 'Predmet', 'Profesor',
       'Ime Priimek', 'Oddelek', 'Predmet to uro', 'Jaka', 'Opravičilo', 'Razrednik', 'Profesor', '',
-      'Zagotovo lahko', 'Verjetno lahko', 'Lahko Jaka pride?', 'Status'].map(h => el('th', {}, h)))));
+      'Zagotovo lahko', 'Verjetno lahko', 'Status'].map(h => el('th', {}, h)))));
   for (const c of classes) { const tb = renderClass(c); bodies.set(c.code, tb); table.append(tb); }
 
   root.replaceChildren(el('h2', {}, 'Predstavitve in predavatelji'),
     el('p', {}, 'Predavatelje izbereš s seznama dijakov. Oddelek, razrednik, predmet, profesor, Jaka in Opravičilo ob tej uri se vzamejo iz urnika dijaka (',
-      el('a', { href: '#dijaki' }, 'Dijaki'), '). Prosta ura ali "vse ure opravičene" šteje kot opravičeno.'),
+      el('a', { href: '#dijaki' }, 'Dijaki'), '). Prosta ura šteje kot opravičena.'),
     table,
     el('h2', {}, 'Legenda'),
     legend([['c-green', 'Vse je kul'], ['c-orange', '1 potrjen predavatelj'], ['c-yellow', 'Bi bilo zelo dobro da si sam urediš dovoljenje'], ['c-lav', 'Profesor ni obveščen (Jaka = 0)']]),
-    legend([['c-green', 'Status: Ni problemov'], ['c-orange', 'Status: Samo en predavatelj …'], ['c-rose', 'Status: Noben predavatelj …'], ['c-red', 'Status: Jaka ni happy']]));
+    legend([['c-green', 'Status: Ni problemov'], ['c-orange', 'Status: Samo en predavatelj …'], ['c-rose', 'Status: Noben predavatelj ni zagotovo'], ['c-red', 'Status: Ni predavateljev']]));
 }
 
 // =====================================================================
@@ -451,14 +449,22 @@ async function pageDijaki(root) {
   async function renderEditor() {
     setPref('dijaki.sel', selected);
     if (!selected) { editor.replaceChildren(); return; }
-    const lessons = await get(`/api/students/${enc(selected)}/lessons`);
+    const [lessons, schedule, mine] = await Promise.all([get(`/api/students/${enc(selected)}/lessons`), get('/api/schedule'),
+      get('/api/student-schedule?' + qs({ name: selected, vsi: 'Da' }))]);
     const student = students.find(s => s.name === selected) || {};
-    const allExcused = !!student.all_excused;
+    // presentations in an hour: the student's own (bold) and the others held then (e.g. for "manjkam")
+    const presentations = (d, p) => {
+      const own = mine.filter(r => r.day_id === d && r.period === p).map(r => r.class_code);
+      const other = schedule.filter(r => r.day_id === d && r.period === p && !own.includes(r.code)).map(r => r.code);
+      if (!own.length && !other.length) return null;
+      return el('div', { class: 'pres', title: (own.length ? `Predstavlja: ${own.join(', ')}` : '') + (other.length ? `${own.length ? ' — ' : ''}Druge predstavitve: ${other.join(', ')}` : '') },
+        own.map(c => el('b', {}, '▶ ' + c)), other.map(c => el('span', {}, c)));
+    };
     const cell = (d, p) => lessons.find(l => l.day_id === d && l.period === p) || { day_id: d, period: p, jaka: null, opravicilo: null, willing: 0 };
     // cell colour: Opravičilo / Jaka (same colours as on Predstavitve), unpicked group = peach
     const cellClass = c => {
       const unpicked = c.alternatives && !c.manual && !c.teacher;
-      if (allExcused || c.opravicilo === 1) return 'c-green';
+      if (c.opravicilo === 1) return 'c-green';
       if (unpicked) return 'c-peach';
       if (c.jaka === 1) return 'c-yellow';
       if (c.jaka === 0) return 'c-lav';
@@ -479,9 +485,9 @@ async function pageDijaki(root) {
       };
       return el('div', { class: 'flags' },
         el('label', { title: 'Jaka: 1 = verjetno lahko, 0 = profesor ni obveščen' }, 'J',
-          select([['', '–'], ['1', '1'], ['0', '0']], c.jaka, v => { c.jaka = v === '' ? null : Number(v); saveFlags(); }, { class: 'flag', disabled: allExcused })),
+          select([['', '–'], ['1', '1'], ['0', '0']], c.jaka, v => { c.jaka = v === '' ? null : Number(v); saveFlags(); }, { class: 'flag' })),
         el('label', { title: 'Opravičilo: ima opravičilo za to uro' },
-          el('input', { type: 'checkbox', checked: allExcused || c.opravicilo === 1, disabled: allExcused,
+          el('input', { type: 'checkbox', checked: c.opravicilo === 1,
             onchange: e => { c.opravicilo = e.target.checked ? 1 : null; saveFlags(); } }), 'opr.'),
         el('label', { title: 'Pripravljen manjkati to uro — doda ga na vse predstavitve ob tej uri (odkljukaš = odstrani)' },
           el('input', { type: 'checkbox', checked: c.willing === 1,
@@ -496,9 +502,11 @@ async function pageDijaki(root) {
         'ali pa vpišeš katerikoli predmet in profesorja — ročni vnos ostane tudi ob ponovnem uvozu. ' +
         'Pri vsaki uri nastaviš J (Jaka), opr. (opravičilo) in manjkam (pripravljen manjkati: doda ga na vse predstavitve ob tej uri).'),
       el('div', { class: 'controls' },
-        el('label', { class: 'inline' }, el('input', { type: 'checkbox', checked: allExcused, onchange: async e => {
-          await api('PATCH', `/api/students/${enc(selected)}`, { all_excused: e.target.checked }); reload();
-        } }), ' Vse ure opravičene')),
+        el('button', { disabled: !student.n_presentations, title: student.n_presentations ? '' : 'Dijak še ne predstavlja nikjer',
+          onclick: async () => {
+            const r = await api('POST', `/api/students/${enc(selected)}/excuse-presentations`);
+            toast(`Opravičenih ${r.hours} ur predstavitev`); renderEditor();
+          } }, `Opraviči ure predstavitev (${student.n_presentations || 0})`)),
       el('div', { class: 'controls' }, el('label', {}, 'Kopiraj urnik od dijaka', fromSel),
         el('button', { onclick: async () => {
           if (!fromSel.value) return;
@@ -510,7 +518,7 @@ async function pageDijaki(root) {
         el('tbody', {}, periods.map(p => el('tr', {}, el('th', {}, p), meta.days.map(d => {
           const c = cell(d.id, p);
           const save = () => api('PUT', `/api/students/${enc(selected)}/lessons`, c);
-          const td = el('td', { class: cellClass(c) + (c.willing === 1 ? ' willing' : ''), 'data-cell': `${d.id}-${p}` });
+          const td = el('td', { class: cellClass(c) + (c.willing === 1 ? ' willing' : ''), 'data-cell': `${d.id}-${p}` }, presentations(d.id, p));
           const key = `${d.id}-${p}`;
           if (c.alternatives) {
             // parallel group lessons from v.sync.si: the student picks their group — for this hour only
@@ -545,7 +553,9 @@ async function pageDijaki(root) {
           return td;
         }))))),
       legend([['c-green', 'Opravičeno (opr.) — zagotovo lahko'], ['c-yellow', 'Jaka = 1 — verjetno lahko'], ['c-lav', 'Jaka = 0 — profesor ni obveščen'],
-        ['c-peach', 'Več skupin — izberi, v kateri je dijak'], ['willing', 'Pripravljen manjkati (manjkam)']]));
+        ['c-peach', 'Več skupin — izberi, v kateri je dijak'], ['willing', 'Pripravljen manjkati (manjkam)']]),
+      el('p', {}, el('span', { class: 'pres' }, el('b', {}, '▶ G1A')), ' = dijak predstavlja ta oddelek ob tej uri; ',
+        el('span', { class: 'pres' }, el('span', {}, 'G2B')), ' = ob tej uri je druga predstavitev.'));
     // coming from Predstavitve: jump to that hour
     const focus = pref('dijaki.focus', '');
     if (focus) {
@@ -572,13 +582,11 @@ async function pageDijaki(root) {
         setPref('dijaki.sel', nName.value.trim()); reload();
       } }, 'Dodaj dijaka')),
     el('table', {},
-      el('thead', {}, el('tr', {}, ['Ime Priimek', 'Oddelek', 'Razrednik', 'Vse ure opravičene', 'Urnik', 'v.sync.si', 'Predstavitev', ''].map(h => el('th', {}, h)))),
+      el('thead', {}, el('tr', {}, ['Ime Priimek', 'Oddelek', 'Razrednik', 'Urnik', 'v.sync.si', 'Predstavitev', ''].map(h => el('th', {}, h)))),
       el('tbody', {}, students.length ? students.map(s => el('tr', { class: s.name === selected ? 'chosen' : '' },
         el('td', {}, input(s.name, async v => { await api('PATCH', `/api/students/${enc(s.name)}`, { name: v }); if (selected === s.name) setPref('dijaki.sel', v.trim()); reload(); }, { class: 'wide' })),
         el('td', {}, input(s.student_class, v => api('PATCH', `/api/students/${enc(s.name)}`, { student_class: v }), { class: 'room' })),
         el('td', {}, teacherInput(s.razrednik, v => api('PATCH', `/api/students/${enc(s.name)}`, { razrednik: v }))),
-        el('td', { class: s.all_excused ? 'c-green' : '', style: 'text-align:center' }, el('input', { type: 'checkbox', checked: !!s.all_excused, style: 'width:auto',
-          onchange: async e => { await api('PATCH', `/api/students/${enc(s.name)}`, { all_excused: e.target.checked }); reload(); } })),
         el('td', {}, el('button', { onclick: () => { selected = s.name; setPref('dijaki.sel', selected); pageDijaki(root); } },
           s.n_lessons ? `Uredi urnik (${s.n_lessons} ur)` : 'Vnesi urnik')),
         el('td', { class: s.n_unpicked ? 'c-peach' : '' },
@@ -590,7 +598,7 @@ async function pageDijaki(root) {
           const extra = s.n_presentations ? ` Odstranjen bo tudi iz ${s.n_presentations} predstavitev.` : '';
           if (confirm(`Izbrišem dijaka ${s.name} in njegov urnik?${extra}`)) { await api('DELETE', `/api/students/${enc(s.name)}`); reload(); }
         } }, '✕'))))
-        : el('tr', {}, el('td', { colspan: 8 }, 'Ni še dijakov — dodaj prvega zgoraj.')))),
+        : el('tr', {}, el('td', { colspan: 7 }, 'Ni še dijakov — dodaj prvega zgoraj.')))),
     editor);
   renderEditor();
 }
@@ -615,8 +623,15 @@ async function pageNastavitve(root) {
     if (!f) { toast('Najprej izberi datoteko .db', true); return; }
     if (!confirm(`Uvozim "${f.name}" v rundo "${meta.round.name}"? Vsi podatki te runde bodo zamenjani s podatki iz te datoteke.\nTrenutna baza runde se prej shrani v data/backups/.`)) return;
     toast('Uvažam bazo …');
-    const res = await fetch('/api/db/import', { method: 'POST', headers: { ...roundHeaders(), 'Content-Type': 'application/octet-stream' }, body: f });
-    const data = await res.json().catch(() => ({}));
+    const send = confirmed => fetch('/api/db/import' + (confirmed ? '?confirm=1' : ''),
+      { method: 'POST', headers: { ...roundHeaders(), 'Content-Type': 'application/octet-stream' }, body: f });
+    let res = await send(false), data = await res.json().catch(() => ({}));
+    if (res.status === 409 && data.confirm) {
+      if (!confirm(`${data.error}\n\nSi res prepričan, da želiš s to datoteko zamenjati vse podatke runde "${meta.round.name}"?`)) {
+        toast('Uvoz preklican'); return;
+      }
+      res = await send(true); data = await res.json().catch(() => ({}));
+    }
     if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); dbMsg.textContent = '✗ ' + (data.error || `Napaka ${res.status}`); return; }
     toast('Baza uvožena');
     sessionStorage.setItem('db.report', `✓ Uvoženo: ${data.counts.class} oddelkov, ${data.counts.student} dijakov, ${data.counts.presenter} predavateljev, ${data.counts.teacher} profesorjev.\nPrejšnja baza je shranjena v ${data.backup}`);
@@ -837,5 +852,13 @@ async function route() {
 }
 
 window.addEventListener('hashchange', async () => { await loadMeta(); route(); });
+// Tema: Samodejno (system) / Svetla / Temna
+const themeSel = document.getElementById('theme');
+themeSel.value = pref('theme', '');
+themeSel.addEventListener('change', () => {
+  setPref('theme', themeSel.value);
+  if (themeSel.value) document.documentElement.dataset.theme = themeSel.value;
+  else delete document.documentElement.dataset.theme;
+});
 document.getElementById('round').addEventListener('change', async e => { setPref('round', e.target.value); await loadMeta(); route(); });
 loadMeta().then(route).catch(e => (app.textContent = 'Ne morem doseči strežnika: ' + e.message));

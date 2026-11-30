@@ -1,9 +1,16 @@
--- Predstavitve po razredih — SQLite schema (version 5)
+-- Predstavitve po razredih — SQLite schema (version 6)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;
+
+-- Which round this database belongs to (one row). Checked when a .db file is imported into a round.
+CREATE TABLE round_info (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  uid TEXT NOT NULL,
+  name TEXT NOT NULL
+);
 
 -- App settings (Nastavitve → Omejitve)
 CREATE TABLE setting (
@@ -65,8 +72,7 @@ CREATE TABLE class (
   code TEXT PRIMARY KEY CHECK (trim(code) <> ''),
   sort_order INTEGER NOT NULL DEFAULT 0,
   stanje TEXT REFERENCES stanje(label) ON UPDATE CASCADE ON DELETE SET NULL,
-  chosen_option INTEGER CHECK (chosen_option >= 0),
-  jaka_lahko INTEGER NOT NULL DEFAULT 0 CHECK (jaka_lahko IN (0, 1))   -- "Lahko Jaka pride?"
+  chosen_option INTEGER CHECK (chosen_option >= 0)
 );
 
 -- Candidate slots per class (option 0 = primarna, 1..max_alternatives = alternative).
@@ -86,8 +92,7 @@ CREATE TABLE student (
   name TEXT PRIMARY KEY CHECK (trim(name) <> ''),
   student_class TEXT,                                                           -- Oddelek dijaka
   razrednik TEXT REFERENCES teacher(name) ON UPDATE CASCADE ON DELETE SET NULL, -- razrednik
-  imported_at TEXT,   -- last timetable import from v.sync.si, ISO time (empty hours then count as free)
-  all_excused INTEGER NOT NULL DEFAULT 0 CHECK (all_excused IN (0, 1))           -- "vse ure opravičene"
+  imported_at TEXT    -- last timetable import from v.sync.si, ISO time (empty hours then count as free)
 );
 
 -- A student's own timetable: what they have in each day/period. subject '/' = prosta ura.
@@ -121,7 +126,7 @@ CREATE INDEX presenter_class ON presenter(class_code);
 
 -- Each class with its chosen slot (columns D–H of "Predstavitve(editdijaki)").
 CREATE VIEW v_class_slot AS
-SELECT c.code, c.sort_order, c.stanje, c.chosen_option, c.jaka_lahko,
+SELECT c.code, c.sort_order, c.stanje, c.chosen_option,
        s.day_id, d.label AS day_label, d.sort_order AS day_sort,
        s.period, s.room, s.subject, s.teacher
 FROM class c
@@ -129,18 +134,18 @@ LEFT JOIN slot_option s ON s.class_code = c.code AND s.option_no = c.chosen_opti
 LEFT JOIN day d ON d.id = s.day_id;
 
 -- Each presenter with the class slot, their class/razrednik and their own timetable at that hour.
--- A free hour ('/') or "vse ure opravičene" counts as Jaka = 1 and Opravičilo = 1.
+-- A free hour ('/') counts as Jaka = 1 and Opravičilo = 1.
 CREATE VIEW v_presenter_base AS
-SELECT b.id, b.class_code, b.position, b.name, b.student_class, b.razrednik, b.all_excused,
+SELECT b.id, b.class_code, b.position, b.name, b.student_class, b.razrednik,
        b.subject_at_hour, b.profesor,
        CASE WHEN b.name IS NULL THEN NULL
-            WHEN b.all_excused = 1 OR b.subject_at_hour = '/' THEN 1 ELSE b.lesson_jaka END AS jaka,
+            WHEN b.subject_at_hour = '/' THEN 1 ELSE b.lesson_jaka END AS jaka,
        CASE WHEN b.name IS NULL THEN NULL
-            WHEN b.all_excused = 1 OR b.subject_at_hour = '/' THEN 1 ELSE b.lesson_opravicilo END AS opravicilo,
+            WHEN b.subject_at_hour = '/' THEN 1 ELSE b.lesson_opravicilo END AS opravicilo,
        b.day_id, b.day_label, b.day_sort, b.period, b.room, b.class_teacher
 FROM (
   SELECT p.id, p.class_code, p.position, p.student_name AS name,
-         st.student_class, st.razrednik, st.all_excused,
+         st.student_class, st.razrednik,
          COALESCE(l.subject, CASE WHEN st.imported_at IS NOT NULL THEN '/' END) AS subject_at_hour, -- '/' = prosto
          l.teacher AS profesor,          -- profesor, ki uči dijaka to uro
          l.jaka AS lesson_jaka, l.opravicilo AS lesson_opravicilo,
@@ -167,11 +172,9 @@ SELECT v.*,
        CASE
          WHEN COALESCE(k.zagotovo,0) > 1 THEN 'Ni problemov'
          WHEN COALESCE(k.zagotovo,0) > 0 AND COALESCE(k.verjetno,0) > 1 THEN 'Samo en predavatelj, več mogoče'
-         WHEN COALESCE(k.zagotovo,0) > 0 AND v.jaka_lahko THEN 'Samo en predavatelj in Jaka'
          WHEN COALESCE(k.zagotovo,0) > 0 THEN 'Samo en predavatelj'
          WHEN COALESCE(k.verjetno,0) > 0 THEN 'Noben predavatelj ni zagotovo'
-         WHEN v.jaka_lahko THEN 'Noben predavatelj ni 100% ampak lahko Jaka'
-         ELSE 'Ni predavateljev, tudi Jaka ne more'
+         ELSE 'Ni predavateljev'
        END AS status
 FROM v_class_slot v
 LEFT JOIN counts k ON k.class_code = v.code;

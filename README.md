@@ -5,6 +5,8 @@ Node (plain `http`, no framework) + SQLite (`node:sqlite`, built into Node 22.13
 
 ## Run
 
+Tema (header): Samodejno follows the system's light/dark setting; Svetla / Temna override it (kept per browser).
+
 1. `npm start` — open http://localhost:3000
 
 The database is the file `data/predstavitve.db`. On first start it is created from `db/schema.sql`, plus `db/seed.sql`
@@ -62,6 +64,8 @@ as the `X-Round` header; without it the server uses the newest round.
   "prenesi tudi dijake" also copies students (name, oddelek, razrednik) without timetables.
 - Rename a round in the table; deleting one keeps its database in `data/backups/runda-…-izbrisana-*.db`.
 - Export / import of a .db file works on the current round only. Every round file is migrated on start.
+  Each database knows its round (`round_info`); importing a file from another round — or an older file without that
+  information — asks for a second confirmation (`POST /api/db/import?confirm=1`).
 
 ## Nastavitve
 
@@ -80,7 +84,9 @@ as the `X-Round` header; without it the server uses the newest round.
 
 Stored per hour in each student's timetable (Dijaki → Uredi urnik: **J** and **opr.** in every cell), not on the presenter.
 The Predstavitve page shows the value for the presentation's hour (click it to jump to that hour).
-"Vse ure opravičene" on a student marks every hour as excused. A free hour (`/`) also counts as Jaka = 1, Opravičilo = 1.
+The timetable shows the presentations of every hour: ▶ code = the student presents that class, plain code = another presentation then.
+**Opraviči ure predstavitev** (Dijaki → Uredi urnik) sets Opravičilo = 1 in the hours of all that student's presentations.
+A free hour (`/`) also counts as Jaka = 1, Opravičilo = 1.
 Re-importing from v.sync.si or copying a timetable keeps the student's Jaka / Opravičilo / manjkam.
 
 **manjkam** (pripravljen manjkati, `student_lesson.willing`): ticking it puts the student on every presentation held at that hour
@@ -103,7 +109,7 @@ a free hour gives `/`. Teachers missing from the list are added like in the stud
 
 ## Database versions
 
-`db/schema.sql` carries `PRAGMA user_version` (5: period times + stanje opravljeno; 4: stanje colour + potrjeno; 3: per-hour group choice and `manjkam`; the old `student_group` table is gone —
+`db/schema.sql` carries `PRAGMA user_version` (6: round_info, no "Lahko Jaka pride?" / "vse ure opravičene" — those students' presentation hours become excused; 5: period times + stanje opravljeno; 4: stanje colour + potrjeno; 3: per-hour group choice and `manjkam`; the old `student_group` table is gone —
 hours where a group was picked are kept as hand-set). An older database is migrated automatically on start (a copy is saved to
 `data/backups/predstavitve-pred-migracijo-*.db` first), and an older .db file is migrated when imported.
 
@@ -125,5 +131,5 @@ Data comes from the easistent-tt API behind v.sync.si: `GET https://182.eatt.syn
 - Presenters are picked from the Dijaki list. Their Oddelek, Razrednik, Predmet to uro and Profesor fill in from the student's timetable for the presentation's day/hour (`v_presenter`).
 - Number of presenters and alternatives per class is configurable (the sheet had 4 presenters and 3 alternatives fixed).
 - Every alternative works when chosen (the sheet's formulas ignored "Alternativa 3").
-- Status gets a "Samo en predavatelj" result where the sheet's IFS fell through to the wrong text.
+- Status has no "Jaka" results ("Lahko Jaka pride?" was removed): Ni problemov / Samo en predavatelj (, več mogoče) / Noben predavatelj ni zagotovo / Ni predavateljev.
 - Teacher names must exist in the Profesorji list (enforced; duplicates are rejected instead of highlighted).

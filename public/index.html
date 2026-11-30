@@ -5,10 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Predstavitve po razredih</title>
   <link rel="stylesheet" href="/style.css">
+  <!-- theme before the first paint: "" = follow the system, "light" / "dark" = chosen in the header -->
+  <script>{ const t = localStorage.getItem('pref.theme'); if (t) document.documentElement.dataset.theme = t; }</script>
 </head>
 <body>
   <header>
-    <h1>Predstavitve po razredih <label class="round">Runda <select id="round"></select></label></h1>
+    <h1>Predstavitve po razredih <label class="round">Runda <select id="round"></select></label>
+      <label class="theme">Tema <select id="theme"><option value="">Samodejno</option><option value="light">Svetla</option><option value="dark">Temna</option></select></label></h1>
     <nav>
       <a href="#termini">Termini</a>
       <a href="#minili">Minili termini</a>
