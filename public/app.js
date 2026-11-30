@@ -60,6 +60,8 @@ function keepFocus(fn) {
 async function loadMeta() {
   meta = await get('/api/meta');
   document.getElementById('teachers').replaceChildren(...meta.teachers.map(t => el('option', { value: t })));
+  const nav = document.querySelector('nav a[href="#minili"]');
+  if (nav) nav.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
 }
 
 // Primarna opcija + as many alternatives as set in Nastavitve
@@ -691,6 +693,25 @@ async function pageNastavitve(root) {
       limit('max_alternatives', 'Največ alternativ', 'Koliko alternativ poleg primarne opcije ima vsak oddelek (0–10)'),
       limit('max_presenters', 'Največ predavateljev', 'Koliko predavateljev lahko ima ena predstavitev (1–20)')),
 
+    el('h2', {}, 'Časi ur'),
+    el('p', {}, 'Začetek in konec vsake ure. Po koncu ure izbranega termina se predstavitev pokaže na strani ', el('a', { href: '#minili' }, 'Minili termini'), '.'),
+    el('div', { class: 'controls' }, el('button', { onclick: async () => {
+      if (!confirm('Zamenjam čase ur s časi z v.sync.si?')) return;
+      const r = await api('POST', '/api/period-times/import'); toast(`Prebrani časi ${r.periods} ur`); reload();
+    } }, 'Preberi čase z v.sync.si')),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Ura', 'Začetek', 'Konec'].map(h => el('th', {}, h)))),
+      el('tbody', {}, Array.from({ length: meta.settings.max_periods + 1 }, (_, p) => {
+        const t = meta.period_times.find(x => x.period === p) || { period: p, start_time: null, end_time: null };
+        const save = async (field, v) => {
+          const prev = t[field]; t[field] = v || null;
+          try { await api('PUT', `/api/period-times/${p}`, { start_time: t.start_time, end_time: t.end_time }); await loadMeta(); }
+          catch { t[field] = prev; reload(); }
+        };
+        return el('tr', {}, el('th', {}, `${p}. ura`),
+          el('td', {}, input(t.start_time, v => save('start_time', v), { type: 'time' })),
+          el('td', {}, input(t.end_time, v => save('end_time', v), { type: 'time' })));
+      }))),
+
     el('h2', {}, `Oddelki (${classes.length})`),
     el('p', {}, 'Generator ustvari vse kombinacije črka + številka + črka (npr. G, E, R × 1-4 × A-D → G1A … R4D). Obstoječi oddelki se preskočijo.'),
     el('div', { class: 'controls' },
@@ -722,8 +743,9 @@ async function pageNastavitve(root) {
         el('td', {}, el('button', { class: 'del', onclick: async () => { if (confirm(`Izbrišem ${d.label}?`)) { await api('DELETE', `/api/days/${d.id}`); reload(); } } }, '✕')))))),
     el('h2', {}, 'Stanja'),
     addForm('Novo stanje', label => api('POST', '/api/stanja', { label })),
-    el('p', {}, 'Barva pobarva celico Stanje na strani Termini. "Potrjeno" = izbrana opcija oddelka s tem stanjem je krepka.'),
-    el('table', {}, el('thead', {}, el('tr', {}, ['Stanje', 'Barva', 'Potrjeno', ''].map(h => el('th', {}, h)))),
+    el('p', {}, 'Barva pobarva celico Stanje na strani Termini. "Potrjeno" = izbrana opcija oddelka s tem stanjem je krepka. ' +
+      '"Opravljeno" = to stanje dobi oddelek z gumbom Opravljeno na strani Minili termini.'),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Stanje', 'Barva', 'Potrjeno', 'Opravljeno', ''].map(h => el('th', {}, h)))),
       el('tbody', {}, meta.stanja_info.map(s => {
         const label = el('td', {}, s.label);
         paintColor(label, s.color);
@@ -735,12 +757,42 @@ async function pageNastavitve(root) {
             el('button', { class: 'mini', title: 'Brez barve', onclick: async () => { await patch({ color: null }); reload(); } }, '✕')),
           el('td', { style: 'text-align:center' }, el('input', { type: 'checkbox', checked: !!s.confirmed, style: 'width:auto',
             onchange: e => patch({ confirmed: e.target.checked }) })),
+          el('td', { style: 'text-align:center' }, el('input', { type: 'checkbox', checked: !!s.done, style: 'width:auto',
+            onchange: e => patch({ done: e.target.checked }) })),
           el('td', {}, el('button', { class: 'del', onclick: async () => { if (confirm(`Izbrišem stanje "${s.label}"?`)) { await api('DELETE', `/api/stanja/${enc(s.label)}`); reload(); } } }, '✕')));
       }))));
 }
 
+// =====================================================================
+// Minili termini — presentations whose chosen slot has ended
+// =====================================================================
+async function pageMinili(root) {
+  const rows = await get('/api/passed');
+  const open = rows.filter(r => !r.done), done = rows.filter(r => r.done);
+  const when = r => `${r.day_label}, ${r.period}. ura` + (r.start_time ? ` (${r.start_time}–${r.end_time})` : '');
+  const stanjeTd = r => { const td = el('td', {}, txt(r.stanje)); paintColor(td, stanjeInfo(r.stanje)?.color); return td; };
+  const head = (...extra) => el('thead', {}, el('tr', {}, ['Oddelek', 'Termin', 'Učilnica', 'Predmet', 'Učitelj', 'Predavatelji', 'Stanje', ...extra].map(h => el('th', {}, h))));
+  const cells = r => [el('th', {}, r.code), el('td', {}, when(r)), el('td', {}, txt(r.room)), el('td', {}, txt(r.subject)),
+    el('td', {}, txt(r.teacher)), el('td', {}, r.presenters || el('small', { class: 'status' }, 'brez predavateljev')), stanjeTd(r)];
+  const hasDone = meta.stanja_info.some(s => s.done);
+  root.replaceChildren(...[
+    el('h2', {}, `Minili termini (${open.length})`),
+    el('p', {}, 'Predstavitve, katerih izbrani termin je že minil (po koncu ure — čase ur nastaviš v ',
+      el('a', { href: '#nastavitve' }, 'Nastavitvah'), '). Ko je predstavitev opravljena, klikni Opravljeno.'),
+    hasDone ? null : el('p', { class: 'c-peach' }, 'Nobeno stanje ni označeno kot "Opravljeno" — označi ga v Nastavitvah → Stanja.'),
+    el('table', {}, head(''),
+      el('tbody', {}, open.length ? open.map(r => el('tr', {}, cells(r),
+        el('td', {}, el('button', { disabled: !hasDone, onclick: async () => {
+          const res = await api('POST', `/api/classes/${encodeURIComponent(r.code)}/done`);
+          toast(`${r.code}: ${res.stanje}`); await loadMeta(); pageMinili(root);
+        } }, '✓ Opravljeno'))))
+        : el('tr', {}, el('td', { colspan: 8 }, 'Ni minulih terminov, ki čakajo na potrditev.')))),
+    done.length ? [el('h2', {}, `Opravljeni (${done.length})`),
+      el('table', {}, head(), el('tbody', {}, done.map(r => el('tr', {}, cells(r)))))] : null].flat().filter(Boolean));
+}
+
 // ---------- router ----------
-const pages = { dijaki: pageDijaki, termini: pageTermini, predstavitve: pagePredstavitve, urnik: pageUrnik, dijak: pageDijak,
+const pages = { dijaki: pageDijaki, termini: pageTermini, minili: pageMinili, predstavitve: pagePredstavitve, urnik: pageUrnik, dijak: pageDijak,
   opravicevanje: pageOpravicevanje, profesor: pageProfesor, manjkajoca: pageManjkajoca, tepst: pageManjkajoca /* old link */, nastavitve: pageNastavitve };
 
 async function route() {

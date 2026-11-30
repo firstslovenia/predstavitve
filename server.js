@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
-import { classLessons } from './eatt.js';
+import { classLessons, labelToIso, periodTimes } from './eatt.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 3000);
@@ -57,6 +57,8 @@ function migrate(conn) {
     }
     // v3 → v4: stanja get a colour and a "potrjeno" flag
     if (oldTables.includes('stanje') && !cols('old__stanje').includes('color')) stanjeDefaults(conn);
+    // v4 → v5: a stanje can mean "opravljeno"; period times start from the school's bell times (schema defaults)
+    else if (oldTables.includes('stanje') && !cols('old__stanje').includes('done')) doneDefaults(conn);
     for (const t of oldTables) conn.exec(`DROP TABLE "old__${t}"`);
     const fk = conn.prepare('PRAGMA foreign_key_check').all();
     if (fk.length) throw new Error(`${fk.length} pokvarjenih povezav po migraciji`);
@@ -69,18 +71,22 @@ function migrate(conn) {
 // Dropdown values of "Stanje" for a new database without seed.sql
 // Default stanja with their colour and whether they mean "potrjeno" (confirmed)
 const DEFAULT_STANJA = [
-  ['nismo pisal prof.', '#f4cccc', 0],
-  ['pisal prof', '#fff2cc', 0],
-  ['dobil dovoljenje', '#b7e1cd', 1],
-  ['nismo dobil dovoljenja', '#e06666', 0],
-  ['opravili predstavitev', '#a4c2f4', 1],
-  ['pišejo test tist teden, probi najdit alternativo če se da', '#f9cb9c', 0],
+  ['nismo pisal prof.', '#f4cccc', 0, 0],
+  ['pisal prof', '#fff2cc', 0, 0],
+  ['dobil dovoljenje', '#b7e1cd', 1, 0],
+  ['nismo dobil dovoljenja', '#e06666', 0, 0],
+  ['opravili predstavitev', '#a4c2f4', 1, 1],
+  ['pišejo test tist teden, probi najdit alternativo če se da', '#f9cb9c', 0, 0],
 ];
-// Give the default stanja their colour / confirmed flag (only where no colour is set yet)
+// Give the default stanja their colour / confirmed / done flags (only where no colour is set yet)
 function stanjeDefaults(conn) {
-  const up = conn.prepare('UPDATE stanje SET color = ?, confirmed = ? WHERE label = ? AND color IS NULL');
-  for (const [label, color, confirmed] of DEFAULT_STANJA) up.run(color, confirmed, label);
+  const up = conn.prepare('UPDATE stanje SET color = ?, confirmed = ?, done = ? WHERE label = ? AND color IS NULL');
+  for (const [label, color, confirmed, done] of DEFAULT_STANJA) up.run(color, confirmed, done, label);
 }
+const doneDefaults = conn => {
+  const up = conn.prepare('UPDATE stanje SET done = 1 WHERE label = ?');
+  for (const [label, , , done] of DEFAULT_STANJA) if (done) up.run(label);
+};
 
 let db;
 function openDb() {
@@ -96,8 +102,8 @@ function openDb() {
       stanjeDefaults(db);
       console.log('Nova baza ustvarjena iz db/schema.sql + db/seed.sql:', DB_PATH);
     } else {
-      const ins = db.prepare('INSERT INTO stanje(label, sort_order, color, confirmed) VALUES (?, ?, ?, ?)');
-      DEFAULT_STANJA.forEach(([label, color, confirmed], i) => ins.run(label, i, color, confirmed));
+      const ins = db.prepare('INSERT INTO stanje(label, sort_order, color, confirmed, done) VALUES (?, ?, ?, ?, ?)');
+      DEFAULT_STANJA.forEach(([label, color, confirmed, done], i) => ins.run(label, i, color, confirmed, done));
       console.log('Nova prazna baza (ni db/seed.sql) — podatke dodaj v Nastavitvah ali uvozi .db datoteko:', DB_PATH);
     }
   } else if (db.prepare('PRAGMA user_version').get().user_version < SCHEMA_VERSION) {
@@ -189,7 +195,9 @@ route('GET', '/api/meta', async () => ({
   days: await q('SELECT id, label FROM day ORDER BY sort_order, id'),
   teachers: (await q('SELECT name FROM teacher ORDER BY name')).map(r => r.name),
   stanja: (await q('SELECT label FROM stanje ORDER BY sort_order, label')).map(r => r.label),
-  stanja_info: await q('SELECT label, color, confirmed FROM stanje ORDER BY sort_order, label'),
+  stanja_info: await q('SELECT label, color, confirmed, done FROM stanje ORDER BY sort_order, label'),
+  period_times: q('SELECT period, start_time, end_time FROM period_time ORDER BY period'),
+  n_passed: passedSlots().filter(c => !c.done).length,
   students: (await q('SELECT name FROM student ORDER BY name')).map(r => r.name),
   settings: settings(),
   periods: settings().max_periods,
@@ -479,11 +487,64 @@ route('POST', '/api/stanja', async (_, body) => {
 });
 route('PATCH', '/api/stanja/:label', async ({ label }, body) => {
   const color = v => { const c = empty(v); if (c && !/^#[0-9a-f]{6}$/i.test(c)) throw new HttpError(400, 'Barva mora biti #rrggbb'); return c; };
-  const [sql, params] = buildUpdate('stanje', body, { color, confirmed: v => !!v }, 'label = $1', [label]);
+  const [sql, params] = buildUpdate('stanje', body, { color, confirmed: v => !!v, done: v => !!v }, 'label = $1', [label]);
   const rows = q(sql, params);
   if (!rows.length) throw new HttpError(404, 'Stanje ne obstaja');
   return rows[0];
 });
+// ---- Period times (Nastavitve → Časi ur) ----
+const hhmm = label => v => { const s = empty(v); if (s && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) throw new HttpError(400, `${label}: vpiši čas kot HH:MM`); return s; };
+route('PUT', '/api/period-times/:period', async ({ period }, body) => {
+  const p = intOrNull(period);
+  if (p === null || p < 0 || p > settings().max_periods) throw new HttpError(400, `Ura mora biti med 0 in ${settings().max_periods}`);
+  const start = hhmm('Začetek')(body.start_time), end = hhmm('Konec')(body.end_time);
+  if (start && end && end <= start) throw new HttpError(400, 'Konec mora biti po začetku');
+  return q(`INSERT INTO period_time(period, start_time, end_time) VALUES ($1,$2,$3)
+    ON CONFLICT (period) DO UPDATE SET start_time=$2, end_time=$3 RETURNING *`, [p, start, end])[0];
+});
+// Replace the period times with the school's bell times from v.sync.si
+route('POST', '/api/period-times/import', async () => {
+  let times;
+  try { times = await periodTimes(); } catch (e) { throw new HttpError(502, e.message); }
+  tx(() => { for (const t of times) q(`INSERT INTO period_time(period, start_time, end_time) VALUES ($1,$2,$3)
+    ON CONFLICT (period) DO UPDATE SET start_time=$2, end_time=$3`, [t.period, t.start_time, t.end_time]); });
+  return { periods: times.length };
+});
+
+// ---- Passed slots (Minili termini): the chosen slot of a class has ended ----
+const pad = n => String(n).padStart(2, '0');
+function localNow() {   // server's local time (TZ=Europe/Ljubljana in Docker) as "YYYY-MM-DDTHH:MM"
+  const d = new Date();
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function passedSlots() {
+  const now = localNow(), today = now.slice(0, 10);
+  const times = new Map(q('SELECT period, start_time, end_time FROM period_time').map(t => [t.period, t]));
+  const rows = q(`SELECT v.code, v.sort_order, v.day_label, v.day_sort, v.period, v.room, v.subject, v.teacher, v.stanje,
+      v.n_presenters, v.status, COALESCE(s.done, 0) AS done,
+      (SELECT group_concat(p.student_name, ', ') FROM presenter p WHERE p.class_code = v.code AND p.student_name IS NOT NULL) AS presenters
+    FROM v_class v LEFT JOIN stanje s ON s.label = v.stanje
+    WHERE v.day_id IS NOT NULL AND v.period IS NOT NULL`);
+  const out = [];
+  for (const r of rows) {
+    const date = labelToIso(r.day_label, today);
+    if (!date) continue;   // day label without a date
+    const t = times.get(r.period) || {};
+    if (`${date}T${t.end_time || '23:59'}` > now) continue;
+    out.push({ ...r, date, start_time: t.start_time || null, end_time: t.end_time || null });
+  }
+  return out.sort((a, b) => (a.date + (a.start_time || '')).localeCompare(b.date + (b.start_time || '')) || a.sort_order - b.sort_order);
+}
+route('GET', '/api/passed', async () => passedSlots());
+// "Opravljeno": the class gets the first stanje marked as opravljeno in Nastavitve
+route('POST', '/api/classes/:code/done', async ({ code }) => {
+  const st = q('SELECT label FROM stanje WHERE done = 1 ORDER BY sort_order, label LIMIT 1')[0];
+  if (!st) throw new HttpError(400, 'Nobeno stanje ni označeno kot opravljeno — označi ga v Nastavitvah → Stanja');
+  const r = q('UPDATE class SET stanje = $2 WHERE code = $1 RETURNING code, stanje', [code, st.label]);
+  if (!r.length) throw new HttpError(404, 'Oddelek ne obstaja');
+  return r[0];
+});
+
 route('DELETE', '/api/stanja/:label', async ({ label }) => { await q('DELETE FROM stanje WHERE label=$1', [label]); return { ok: true }; });
 
 // ---- Timetable import from v.sync.si ----

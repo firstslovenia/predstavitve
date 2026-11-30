@@ -1,9 +1,9 @@
--- Predstavitve po razredih — SQLite schema (version 4)
+-- Predstavitve po razredih — SQLite schema (version 5)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;
 
 -- App settings (Nastavitve → Omejitve)
 CREATE TABLE setting (
@@ -33,8 +33,31 @@ CREATE TABLE stanje (
   label TEXT PRIMARY KEY,
   sort_order INTEGER NOT NULL DEFAULT 0,
   color TEXT CHECK (color IS NULL OR color GLOB '#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]'),  -- cell colour on Termini
-  confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1))   -- "potrjeno": the chosen option is shown bold
+  confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1)),  -- "potrjeno": the chosen option is shown bold
+  done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1))             -- "opravljeno": set by the Opravljeno button on Minili termini
 );
+
+-- Start / end of each period (Nastavitve → Časi ur). Defaults are the school's bell times from v.sync.si; 0. ura has none.
+CREATE TABLE period_time (
+  period INTEGER PRIMARY KEY CHECK (period >= 0),
+  start_time TEXT CHECK (start_time IS NULL OR start_time GLOB '[0-2][0-9]:[0-5][0-9]'),
+  end_time TEXT CHECK (end_time IS NULL OR end_time GLOB '[0-2][0-9]:[0-5][0-9]')
+);
+INSERT INTO period_time(period, start_time, end_time) VALUES
+  (1, '07:30', '08:15'),
+  (2, '08:20', '09:05'),
+  (3, '09:10', '09:55'),
+  (4, '10:00', '10:45'),
+  (5, '11:05', '11:50'),
+  (6, '11:55', '12:40'),
+  (7, '12:45', '13:30'),
+  (8, '13:35', '14:20'),
+  (9, '14:25', '15:10'),
+  (10, '15:30', '16:15'),
+  (11, '16:20', '17:05'),
+  (12, '17:10', '17:55'),
+  (13, '18:00', '18:45'),
+  (14, '18:50', '19:35');
 
 -- One row per class (Oddelek) — sheets "Profesorji(editstanje)" + "Predstavitve(editdijaki)".
 -- chosen_option: 0 = primarna opcija, 1..N = alternativa N, NULL = rabimo najdit alternativo

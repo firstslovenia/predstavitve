@@ -26,7 +26,7 @@ const isoDay = t => new Date(new Date(t).getTime() + 12 * 3600e3).toISOString().
 const DAY_MS = 86400e3;
 
 // "SREDA 2. 12." → "2026-12-02" (year chosen closest to the reference date)
-function labelToIso(label, refIso) {
+export function labelToIso(label, refIso) {
   const m = String(label).match(/(\d{1,2})\.\s*(\d{1,2})/);
   if (!m) return null;
   const ref = new Date(refIso + 'T12:00:00Z');
@@ -67,6 +67,12 @@ function matchTeacher(apiTeacher, ourNames) {
   // double surname in the API ("S. Zver Szücs") vs single in our list ("Sonja Zver")
   if (!hits.length && surname.includes(' ')) hits = find(surname.split(' ')[0]);
   return hits.length === 1 ? hits[0] : null;
+}
+
+// Bell times of the school: [{ period, start_time, end_time }] ("07:30"); API period 0 = our 1. ura
+export async function periodTimes() {
+  const hm = ms => { const m = Math.round(ms / 60000); return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; };
+  return (await fetchWeek(null)).week.hourOffsets.map((h, i) => ({ period: i + 1, start_time: hm(h.startOffset), end_time: hm(h.endOffset) }));
 }
 
 /**

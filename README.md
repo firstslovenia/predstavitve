@@ -39,6 +39,7 @@ The app image runs as the unprivileged `node` user, has a health check, and need
 
 | Spreadsheet sheet | Page | Where the logic lives |
 |---|---|---|
+| — (new) | Minili termini | `GET /api/passed`, `POST /api/classes/:code/done` |
 | Profesorji(editstanje) | Termini | tables `class`, `slot_option` — Izbrana opcija is blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo) |
 | Predstavitve(editdijaki) | Predstavitve | table `presenter`, view `v_class` (status, counts) |
 | Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
@@ -55,8 +56,11 @@ The app image runs as the unprivileged `node` user, has a health check, and need
 - **Baza podatkov** — download a copy / import a .db file (checked, current DB backed up to `data/backups/` first).
 - **Omejitve** — max periods per day (grids, 1–20), max alternatives besides the primary option (0–10), max presenters per class (1–20).
   A limit can't be set below what is already in use (the error says which class).
-- **Stanja** — add / delete, a colour for each (colours the Stanje cell on Termini) and **Potrjeno**
-  (the chosen option of a class with that stanje is bold). Defaults: dobil dovoljenje and opravili predstavitev are potrjeno.
+- **Časi ur** — start / end of every period (table `period_time`). Defaults are the school's bell times
+  (1. ura 07:30–08:15 … 14. ura 18:50–19:35); **Preberi čase z v.sync.si** reads them again (`week.hourOffsets` of the API).
+- **Stanja** — add / delete, a colour for each (colours the Stanje cell on Termini), **Potrjeno**
+  (the chosen option of a class with that stanje is bold) and **Opravljeno** (the stanje the Opravljeno button sets).
+  Defaults: dobil dovoljenje and opravili predstavitev are potrjeno, opravili predstavitev is opravljeno.
 - **Oddelki** — add / rename / delete (also several at once), and a generator for all letter + number + letter combinations,
   e.g. `G, E, R` × `1-4` × `A-D` → G1A … R4D (existing ones are skipped, a preview shows the list first).
 
@@ -72,6 +76,13 @@ Re-importing from v.sync.si or copying a timetable keeps the student's Jaka / Op
 Unticking removes the student from the presentations at that hour. When a class's chosen option or slot changes, willing
 students at the new hour are added to that class only — a presenter removed by hand elsewhere is not put back.
 
+## Minili termini
+
+A presentation shows up here once its chosen slot has ended: the day label's date (`SREDA 2. 12.`, year closest to today)
+plus the end time of that period, compared with the server's local time (`TZ`, Europe/Ljubljana in Docker).
+**✓ Opravljeno** sets the class's stanje to the first stanje marked Opravljeno; it then moves to the Opravljeni list.
+The nav shows how many passed presentations still wait for that.
+
 ## Termini: fill from the timetable
 
 Choosing the day and hour of an option fills Učilnica, Predmet to uro and Učitelj from the class's own timetable on v.sync.si
@@ -80,7 +91,7 @@ a free hour gives `/`. Teachers missing from the list are added like in the stud
 
 ## Database versions
 
-`db/schema.sql` carries `PRAGMA user_version` (4: stanje colour + potrjeno; 3: per-hour group choice and `manjkam`; the old `student_group` table is gone —
+`db/schema.sql` carries `PRAGMA user_version` (5: period times + stanje opravljeno; 4: stanje colour + potrjeno; 3: per-hour group choice and `manjkam`; the old `student_group` table is gone —
 hours where a group was picked are kept as hand-set). An older database is migrated automatically on start (a copy is saved to
 `data/backups/predstavitve-pred-migracijo-*.db` first), and an older .db file is migrated when imported.
 
