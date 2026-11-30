@@ -45,6 +45,8 @@ export async function keepFocus(fn) {
 
 // A table whose rows can be hidden from view, e.g. to copy it without some rows. Only the page changes (nothing is saved):
 // the rows come back with "Prikaži skrite vrstice", a reload or a new render. The ✕ column is never copied.
+// Copying works like Google Sheets: plain cells (HTML table + tab-separated text), see copyTable / the copy listener below.
+// A cell's data-copy attribute, if set, is copied instead of its text.
 // rows: <tr> elements; empty: the <tr> shown when there are no rows. Returns [toolbar, table].
 export function hideableTable(headers, rows, empty) {
   const tbody = el('tbody');
@@ -63,31 +65,98 @@ export function hideableTable(headers, rows, empty) {
     tbody);
   update();
   const toolbar = rows.length > 0 && el('div', { class: 'table-tools' },
-    el('button', { type: 'button', title: 'Kopira vidne vrstice tabele (brez stolpca ✕)', onclick: () => copyTable(table) }, 'Kopiraj tabelo'),
+    el('button', { type: 'button', title: 'Kopira vidne vrstice z glavo, kot v Google Sheets (za email ali preglednico)', onclick: () => copyTable(table) }, 'Kopiraj tabelo'),
     restore,
-    el('small', {}, '✕ skrije vrstico samo v pogledu (za kopiranje), v bazi se nič ne spremeni.'));
+    el('small', {}, '✕ skrije vrstico samo v pogledu (za kopiranje), v bazi se nič ne spremeni. Kopiraš lahko tudi označene celice (Ctrl+C).'));
   return toolbar ? [toolbar, table] : [table];
 }
 
-// Copy a whole table the way the browser copies a selection (with its formatting)
-function copyTable(table) {
-  const sel = getSelection(), range = document.createRange();
-  range.selectNodeContents(table);
-  sel.removeAllRanges(); sel.addRange(range);
-  const ok = document.execCommand('copy');
-  sel.removeAllRanges();
-  toast(ok ? 'Tabela je kopirana.' : 'Kopiranje ni uspelo — označi tabelo in pritisni Ctrl+C.', !ok);
+// --- Copying hideable tables like Google Sheets -------------------------------------------------------------------
+// The clipboard gets a bare HTML table (black 1px borders, bold header, no page colours or classes) and the same cells
+// as tab-separated text, so it pastes cleanly into Gmail / other mail (no empty line above), Sheets, Excel and Docs.
+
+// The table's rows as arrays of cell texts ([{ head, cells }]); the ✕ column is left out
+const tableRows = table => [...table.rows].map(tr => ({
+  head: tr.parentNode.tagName === 'THEAD',
+  cells: [...tr.cells].filter(c => !c.classList.contains('hide-cell')),
+})).filter(r => r.cells.length);
+const cellText = c => (c.dataset.copy ?? c.textContent).replace(/\s+/g, ' ').trim();
+const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// rows: [{ head, cells: [string] }] → { html, text }
+function clipboardFormats(rows) {
+  const td = 'border:1px solid #000000;padding:2px 6px;vertical-align:top;text-align:left;';
+  const html = '<meta charset="utf-8"><table cellspacing="0" cellpadding="0" style="border-collapse:collapse;border:none;"><tbody>'
+    + rows.map(r => '<tr>' + r.cells.map(v => `<td style="${td}${r.head ? 'font-weight:bold;' : ''}">${esc(v)}</td>`).join('') + '</tr>').join('')
+    + '</tbody></table>';
+  const text = rows.map(r => r.cells.map(v => v.replace(/\t/g, ' ')).join('\t')).join('\n');
+  return { html, text };
 }
 
-// While copying a hideable table: take the ✕ column out, so it isn't pasted (not even as an empty column), and put each
-// period's time on the same line as its number, so a pasted row stays one row
-document.addEventListener('copy', () => {
+// The cells a selection covers, as a rectangle (like a Sheets range): the rows it touches × the columns from the leftmost
+// to the rightmost cell it touches. A cell counts only if the selection really enters its text (not just touches its edge).
+function selectedRows(table, ranges) {
+  const rows = tableRows(table), hit = new Set();
+  let c0 = Infinity, c1 = -1;
+  rows.forEach((r, i) => r.cells.forEach((c, j) => {
+    const cr = document.createRange();
+    cr.selectNodeContents(c);
+    // END_TO_START compares the selection's start with the cell's end, START_TO_END its end with the cell's start
+    if (ranges.some(rg => rg.compareBoundaryPoints(Range.END_TO_START, cr) < 0 && rg.compareBoundaryPoints(Range.START_TO_END, cr) > 0)) { hit.add(i); c0 = Math.min(c0, j); c1 = Math.max(c1, j); }
+  }));
+  return rows.filter((_, i) => hit.has(i)).map(r => ({ head: r.head, cells: r.cells.slice(c0, c1 + 1).map(cellText) }));
+}
+
+const vrstic = n => `${n} ${n % 100 === 1 ? 'vrstica' : n % 100 === 2 ? 'vrstici' : [3, 4].includes(n % 100) ? 'vrstice' : 'vrstic'}`;
+let pending = null;   // the table "Kopiraj tabelo" is copying, for the copy listener
+
+// Kopiraj tabelo: the header and all visible rows
+async function copyTable(table) {
+  const rows = tableRows(table).map(r => ({ head: r.head, cells: r.cells.map(cellText) }));
+  pending = rows;
+  let ok = false;
+  try { ok = document.execCommand('copy') && pending === null; } catch { ok = false; }
+  pending = null;
+  if (!ok && navigator.clipboard?.write && window.ClipboardItem) {
+    const { html, text } = clipboardFormats(rows);
+    try {
+      await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
+      ok = true;
+    } catch { ok = false; }
+  }
+  toast(ok ? `Tabela je kopirana (${vrstic(rows.length - 1)}).` : 'Kopiranje ni uspelo — označi celice in pritisni Ctrl+C.', !ok);
+}
+
+// Ctrl+C / Kopiraj tabelo. A selection inside one hideable table copies only the selected cells (as above). A selection
+// that also covers other page content is copied by the browser, but without the ✕ column and with each period's time on
+// the same line as its number.
+document.addEventListener('copy', e => {
+  if (pending) {
+    const { html, text } = clipboardFormats(pending);
+    e.clipboardData.setData('text/html', html);
+    e.clipboardData.setData('text/plain', text);
+    e.preventDefault();
+    pending = null;
+    return;
+  }
   const sel = getSelection();
-  if (!sel.rangeCount) return;
-  const range = sel.getRangeAt(0);
-  const tables = [...document.querySelectorAll('table.hideable')].filter(t => range.intersectsNode(t));
+  if (!sel.rangeCount || sel.isCollapsed) return;
+  const ranges = Array.from({ length: sel.rangeCount }, (_, i) => sel.getRangeAt(i));
+  const tables = [...document.querySelectorAll('table.hideable')].filter(t => ranges.some(r => r.intersectsNode(t)));
   if (!tables.length) return;
-  const cells = tables.flatMap(t => [...t.querySelectorAll('.hide-cell')]).filter(c => range.intersectsNode(c));
+
+  if (tables.length === 1 && ranges.every(r => tables[0].contains(r.commonAncestorContainer))) {
+    const rows = selectedRows(tables[0], ranges);
+    if (!rows.length) return;
+    const { html, text } = clipboardFormats(rows);
+    // One cell: just its text, like Sheets (pastes into a sentence without a table around it)
+    if (rows.length === 1 && rows[0].cells.length === 1) e.clipboardData.setData('text/plain', text);
+    else { e.clipboardData.setData('text/html', html); e.clipboardData.setData('text/plain', text); }
+    e.preventDefault();
+    return;
+  }
+
+  const cells = tables.flatMap(t => [...t.querySelectorAll('.hide-cell')]).filter(c => ranges.some(r => r.intersectsNode(c)));
   const back = cells.map(c => [c, c.parentNode, c.nextSibling]);
   cells.forEach(c => c.remove());
   const spaces = tables.flatMap(t => [...t.querySelectorAll('small.time')]).map(s => { const sp = document.createTextNode(' '); s.before(sp); return sp; });

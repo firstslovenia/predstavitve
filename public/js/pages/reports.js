@@ -69,12 +69,13 @@ export async function pageOpravicevanje(root) {
       const rows = s.teacher ? await get('/api/excuses?' + qs(s)) : [];
       const color = r => (s.barve !== 'Da' ? '' : r.priority === 3 ? 'c-rose' : r.priority === 2 ? 'c-peach' : '');
       return [
-        ...hideableTable(['Ime Priimek', 'Oddelek', 'Dan v tednu', 'Ura', 'Predmet to uro',
-          s.who === 'Profesor' ? 'Razrednik' : 'Profesor, ki uči dijaka to uro', 'Priority level', 'Oddelek predstavitve', 'Koliko dijakov predstavlja'],
-          rows.map(r => el('tr', { class: color(r) },
-            [r.name, r.student_class, r.day_label].map(v => el('td', {}, txt(v))), periodCell(r.period),
-            [r.subject_at_hour, r.other_teacher, r.priority, r.class_code, r.n_presenters].map(v => el('td', {}, txt(v))))),
-          el('tr', {}, el('td', { colspan: 9 }, s.teacher ? 'Ni dijakov za opravičevanje.' : 'Izberi profesorja.'))),
+        // Only what an excuse needs (who, when, which lesson); the priority stays as the row colour, the presentation's
+        // class, number of presenters and the other teacher are in the row's tooltip
+        ...hideableTable(['Ime Priimek', 'Oddelek', 'Dan', 'Ura', 'Predmet'],
+          rows.map(r => el('tr', { class: color(r),
+            title: `Predstavlja v ${txt(r.class_code)} (predavateljev: ${txt(r.n_presenters)}) · ${s.who === 'Profesor' ? 'razrednik' : 'profesor'}: ${txt(r.other_teacher) || '—'}` },
+            [r.name, r.student_class, r.day_label].map(v => el('td', {}, txt(v))), periodCell(r.period), el('td', {}, txt(r.subject_at_hour)))),
+          el('tr', {}, el('td', { colspan: 5 }, s.teacher ? 'Ni dijakov za opravičevanje.' : 'Izberi profesorja.'))),
         legend([['c-rose', 'Priority 3 — dijak je edini predavatelj'], ['c-peach', 'Priority 2 — predstavljata dva'], ['', 'Priority 1 — predstavljajo trije ali več']]),
       ];
     });
@@ -88,11 +89,13 @@ export async function pageProfesor(root) {
       const rows = s.teacher ? await get('/api/teacher-schedule?' + qs({ teacher: s.teacher })) : [];
       const clash = r => rows.filter(x => x.day_label === r.day_label && x.period === r.period).length > 1;
       return [
-        ...hideableTable(['Oddelek', 'Dan v tednu', 'Ura', 'Učilnica', 'Predmet', 'Stanje', 'Status'],
+        // Only what a request to present needs (which class, when, which lesson); the status is the class cell's colour,
+        // stanje / status / room are in its tooltip
+        ...hideableTable(['Oddelek', 'Dan', 'Ura', 'Predmet'],
           rows.map(r => el('tr', { class: clash(r) ? 'clash' : '' },
-            [r.code, r.day_label].map(v => el('td', {}, txt(v))), periodCell(r.period),
-            [r.room, r.subject, r.stanje].map(v => el('td', {}, txt(v))), el('td', { class: statusClass(r.status) }, r.status))),
-          el('tr', {}, el('td', { colspan: 7 }, s.teacher ? 'Ta profesor nima predstavitev.' : 'Izberi profesorja.'))),
+            el('td', { class: statusClass(r.status), title: [r.stanje, r.status, r.room && `uč. ${r.room}`].filter(Boolean).join(' · ') }, txt(r.code)),
+            el('td', {}, txt(r.day_label)), periodCell(r.period), el('td', {}, txt(r.subject)))),
+          el('tr', {}, el('td', { colspan: 4 }, s.teacher ? 'Ta profesor nima predstavitev.' : 'Izberi profesorja.'))),
         legend([['clash', 'Profesor ima ob isti uri več predstavitev']]),
       ];
     });

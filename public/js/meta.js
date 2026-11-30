@@ -20,8 +20,9 @@ export function periodTime(p) {
   const t = meta.period_times.find(x => x.period === p);
   return t && (t.start_time || t.end_time) ? `${t.start_time || '?'}–${t.end_time || '?'}` : '';
 }
-// The period number with its time below, as a timetable row header (th) or a table cell (td)
-export const periodCell = (p, tag = 'td') => el(tag, { class: 'period' }, String(p ?? ''), p != null && periodTime(p) && el('small', { class: 'time' }, periodTime(p)));
+// The period number with its time below, as a timetable row header (th) or a table cell (td); copied as "3. (07:30–08:15)"
+export const periodCell = (p, tag = 'td') => el(tag, { class: 'period', 'data-copy': p == null ? '' : `${p}.${periodTime(p) ? ` (${periodTime(p)})` : ''}` },
+  String(p ?? ''), p != null && periodTime(p) && el('small', { class: 'time' }, periodTime(p)));
 export const stanjeLabels = () => meta.stanja.map(s => s.label);
 export const stanjeInfo = label => meta.stanja.find(s => s.label === label);
 

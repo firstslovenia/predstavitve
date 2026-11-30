@@ -72,8 +72,17 @@ public/js/pages/*.js   one module per page
 
 **Opravičevanje** and **Urnik profesorja**: ✕ at the end of a row hides it from view only, to copy the table without
 some rows (nothing is saved; the rows come back with **Prikaži skrite vrstice**, a reload or another choice above).
-**Kopiraj tabelo** copies the visible rows. The ✕ column is never copied (also with a normal selection + Ctrl+C), and the
-period's time is copied on the same line as its number, so each row stays one row when pasted.
+Both tables show only the columns needed to write the e-mail (Opravičevanje: Ime Priimek, Oddelek, Dan, Ura, Predmet;
+Urnik profesorja: Oddelek, Dan, Ura, Predmet). The rest is still on the page: in Opravičevanje the priority is the row
+colour and the presentation's class, number of presenters and the other teacher are in the row's tooltip; in Urnik
+profesorja the status is the Oddelek cell's colour, and stanje / status / room are in its tooltip.
+
+Copying works like Google Sheets. **Kopiraj tabelo** copies the header and the visible rows; a selection inside the table
++ Ctrl+C copies the cells it covers (the rows it touches × the columns from its leftmost to its rightmost cell; one cell
+is copied as plain text). The clipboard gets a bare HTML table (1px black borders, bold header, no page colours) and the
+same cells as tab-separated text, so it pastes cleanly into Gmail and other mail (no empty line above), Sheets, Excel and
+Docs. The ✕ column is never copied, and the Ura column is copied as `3. (09:10–09:55)`. A selection that also covers
+other page content is copied by the browser, without the ✕ column.
 
 ## Rounds (runde)
 
