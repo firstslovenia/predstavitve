@@ -19,21 +19,22 @@ No npm dependencies, no build step.
 
 ## Docker / Portainer (HTTPS)
 
-The stack has two containers: the app, and **Caddy**, which serves it on `https://DOMAIN` and gets / renews a
-Let's Encrypt certificate (`http://` redirects to `https://`). The app's port 3000 is not published.
+The stack is just the app. It joins the shared Docker network `proxy`, where the server's reverse proxy
+(**Nginx Proxy Manager**, its own stack) serves it on `https://DOMAIN` with a Let's Encrypt certificate.
+The app's port 3000 is not published.
 
 1. **Cloudflare → DNS:** an `A` record `DOMAIN` → the server's IP, proxy status **DNS only** (grey cloud).
-   (Later *Proxied* works too, with SSL/TLS mode **Full (strict)**.)
-2. Ports **80** and **443** free on the server and open in its firewall.
+2. The network exists: `docker network create proxy` (once per server; the proxy stack uses it too).
 3. **Portainer:** Stacks → Add stack → **Repository**
    - Repository URL `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/master`, compose path `docker-compose.yml`
-   - **Environment variables:** `DOMAIN` = your domain, e.g. `predstavitve.example.si`
-   - Deploy, then open `https://DOMAIN`.
-4. Update: stack → **Pull and redeploy** (`pull_policy: build` rebuilds from the latest code).
+   - Deploy.
+4. **Nginx Proxy Manager → Hosts → Proxy Hosts → Add:** domain `DOMAIN`, scheme `http`, forward host `predstavitve`,
+   port `3000`; tab SSL: *Request a new certificate*, *Force SSL*, *HTTP/2*. Then open `https://DOMAIN`.
+5. Update: stack → **Pull and redeploy** (`pull_policy: build` rebuilds from the latest code).
 
-Volumes: `predstavitve-data` = databases + backups, `caddy-data` = certificates — keep both when redeploying.
+Volume `predstavitve-data` = databases + backups — keep it when redeploying.
 The image has no `db/seed.sql`, so the first start is empty: import a `.db` in Nastavitve. It runs as the `node` user and has a health check.
-Locally: `DOMAIN=localhost docker compose up -d --build`, then https://localhost (Caddy's local certificate → browser warning).
+Locally there is no proxy: use `npm start`.
 
 ## Code
 
