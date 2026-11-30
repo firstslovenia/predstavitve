@@ -5,6 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { classLessons, labelToIso, periodTimes } from './eatt.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -15,7 +16,9 @@ const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data', 'predstavitv
 const SCHEMA_SQL = readFileSync(path.join(__dirname, 'db', 'schema.sql'), 'utf8');
 const SCHEMA_VERSION = Number(SCHEMA_SQL.match(/PRAGMA user_version = (\d+)/)[1]);
 const VIEWS_SQL = SCHEMA_SQL.slice(SCHEMA_SQL.indexOf('-- ==== VIEWS ===='));   // the CREATE VIEW part
-const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
+const DATA_DIR = path.dirname(DB_PATH);
+const BACKUP_DIR = path.join(DATA_DIR, 'backups');
+const ROUNDS_FILE = path.join(DATA_DIR, 'rounds.json');   // list of rounds: [{ id, name, file, created_at }]
 // local time, e.g. 2026-11-29-22-03-46
 const stamp = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace(/[:T]/g, '-');
 const sqlPath = f => `'${f.replace(/'/g, "''")}'`;
@@ -88,33 +91,54 @@ const doneDefaults = conn => {
   for (const [label, , , done] of DEFAULT_STANJA) if (done) up.run(label);
 };
 
-let db;
-function openDb() {
-  const isNew = !existsSync(DB_PATH);
-  db = new DatabaseSync(DB_PATH);
-  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
-  if (isNew || !db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'teacher'").get()) {
-    db.exec(SCHEMA_SQL);
+// Open one round's database file: create it (schema + optional seed) or bring it up to the current schema.
+function openDbFile(file) {
+  const isNew = !existsSync(file);
+  const conn = new DatabaseSync(file);
+  conn.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+  if (isNew || !conn.prepare("SELECT 1 FROM sqlite_master WHERE name = 'teacher'").get()) {
+    conn.exec(SCHEMA_SQL);
     // db/seed.sql (school data from the spreadsheet) is optional and not in git
     const seed = path.join(__dirname, 'db', 'seed.sql');
     if (existsSync(seed)) {
-      db.exec(readFileSync(seed, 'utf8'));
-      stanjeDefaults(db);
-      console.log('Nova baza ustvarjena iz db/schema.sql + db/seed.sql:', DB_PATH);
+      conn.exec(readFileSync(seed, 'utf8'));
+      stanjeDefaults(conn);
+      console.log('Nova baza ustvarjena iz db/schema.sql + db/seed.sql:', file);
     } else {
-      const ins = db.prepare('INSERT INTO stanje(label, sort_order, color, confirmed, done) VALUES (?, ?, ?, ?, ?)');
+      const ins = conn.prepare('INSERT INTO stanje(label, sort_order, color, confirmed, done) VALUES (?, ?, ?, ?, ?)');
       DEFAULT_STANJA.forEach(([label, color, confirmed, done], i) => ins.run(label, i, color, confirmed, done));
-      console.log('Nova prazna baza (ni db/seed.sql) — podatke dodaj v Nastavitvah ali uvozi .db datoteko:', DB_PATH);
+      console.log('Nova prazna baza (ni db/seed.sql) — podatke dodaj v Nastavitvah ali uvozi .db datoteko:', file);
     }
-  } else if (db.prepare('PRAGMA user_version').get().user_version < SCHEMA_VERSION) {
+  } else if (conn.prepare('PRAGMA user_version').get().user_version < SCHEMA_VERSION) {
     mkdirSync(BACKUP_DIR, { recursive: true });
-    const backup = path.join(BACKUP_DIR, `predstavitve-pred-migracijo-${stamp()}.db`);
-    db.exec(`VACUUM INTO ${sqlPath(backup)}`);
-    migrate(db);
-    console.log(`Baza posodobljena na verzijo ${SCHEMA_VERSION} (kopija prej: ${path.relative(__dirname, backup)})`);
+    const backup = path.join(BACKUP_DIR, `${path.basename(file, '.db')}-pred-migracijo-${stamp()}.db`);
+    conn.exec(`VACUUM INTO ${sqlPath(backup)}`);
+    migrate(conn);
+    console.log(`Baza ${path.basename(file)} posodobljena na verzijo ${SCHEMA_VERSION} (kopija prej: ${path.relative(__dirname, backup)})`);
   }
+  return conn;
 }
-openDb();
+
+// ---------- rounds (runde predstavitev) ----------
+// Every round is its own database file in DATA_DIR; rounds.json lists them. The first one is DB_PATH.
+// Each request works on one round: the X-Round header (or ?round=), default the newest round.
+let rounds = [];
+const conns = new Map();   // round id → open connection
+function saveRounds() {
+  writeFileSync(ROUNDS_FILE + '.tmp', JSON.stringify(rounds, null, 2));
+  renameSync(ROUNDS_FILE + '.tmp', ROUNDS_FILE);
+}
+if (existsSync(ROUNDS_FILE)) rounds = JSON.parse(readFileSync(ROUNDS_FILE, 'utf8'));
+if (!rounds.length) { rounds = [{ id: 1, name: 'Runda 1', file: path.basename(DB_PATH), created_at: new Date().toISOString() }]; saveRounds(); }
+for (const r of rounds) conns.set(r.id, openDbFile(path.join(DATA_DIR, r.file)));
+
+const als = new AsyncLocalStorage();
+const newestRound = () => rounds.reduce((a, b) => (b.id > a.id ? b : a));
+const roundFor = id => rounds.find(r => r.id === Number(id)) || newestRound();
+const curRound = () => als.getStore() || newestRound();
+const db = () => conns.get(curRound().id);
+const roundFile = r => path.join(DATA_DIR, r.file);
+const slug = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'runda';
 
 // Settings (Nastavitve → Omejitve)
 const SETTINGS = {
@@ -124,20 +148,21 @@ const SETTINGS = {
 };
 function settings() {
   const out = {};
-  for (const r of db.prepare('SELECT key, value FROM setting').all()) if (r.key in SETTINGS) out[r.key] = Number(r.value);
+  for (const r of db().prepare('SELECT key, value FROM setting').all()) if (r.key in SETTINGS) out[r.key] = Number(r.value);
   return out;
 }
 
 // q(sql, params) → rows. Queries use $1, $2 … placeholders (turned into SQLite's ?1, ?2 …).
 const toSqlite = v => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
 function q(sql, params = []) {
-  return db.prepare(sql.replace(/\$(\d+)/g, '?$1')).all(...params.map(toSqlite)).map(r => ({ ...r }));
+  return db().prepare(sql.replace(/\$(\d+)/g, '?$1')).all(...params.map(toSqlite)).map(r => ({ ...r }));
 }
 // Run fn inside a transaction (fn must be synchronous).
 function tx(fn) {
-  db.exec('BEGIN');
-  try { const r = fn(); db.exec('COMMIT'); return r; }
-  catch (e) { db.exec('ROLLBACK'); throw e; }
+  const conn = db();
+  conn.exec('BEGIN');
+  try { const r = fn(); conn.exec('COMMIT'); return r; }
+  catch (e) { conn.exec('ROLLBACK'); throw e; }
 }
 
 // ---------- helpers ----------
@@ -192,6 +217,8 @@ const route = (method, pattern, handler, opts = {}) => {
 
 // Lists for dropdowns
 route('GET', '/api/meta', async () => ({
+  round: { id: curRound().id, name: curRound().name },
+  rounds: rounds.map(({ id, name }) => ({ id, name })),
   days: await q('SELECT id, label FROM day ORDER BY sort_order, id'),
   teachers: (await q('SELECT name FROM teacher ORDER BY name')).map(r => r.name),
   stanja: (await q('SELECT label FROM stanje ORDER BY sort_order, label')).map(r => r.label),
@@ -603,25 +630,88 @@ route('POST', '/api/students-import-all', async () => {
   return results;
 });
 
+// ---- Rounds (Nastavitve → Runde) ----
+route('GET', '/api/rounds', async () => rounds.map(({ id, name, created_at }) => ({ id, name, created_at })));
+const roundName = (v, exceptId) => {
+  const name = required('ime runde')(v);
+  if (rounds.some(r => r.id !== exceptId && r.name.toLowerCase() === name.toLowerCase())) throw new HttpError(400, `Runda "${name}" že obstaja`);
+  return name;
+};
+// New round: a fresh database with everything from Nastavitve copied from the current round
+// (settings, period times, stanja, teachers, days, classes); optionally the students (without timetables).
+route('POST', '/api/rounds', async (_, body) => {
+  const name = roundName(body.name);
+  const id = Math.max(...rounds.map(r => r.id)) + 1;
+  const round = { id, name, file: `runda-${id}.db`, created_at: new Date().toISOString() };
+  const file = roundFile(round), src = roundFile(curRound());
+  for (const f of [file, file + '-wal', file + '-shm']) rmSync(f, { force: true });
+  const conn = new DatabaseSync(file);
+  try {
+    conn.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+    conn.exec(SCHEMA_SQL);
+    conn.exec(`ATTACH ${sqlPath(src)} AS src`);
+    conn.exec('BEGIN');
+    conn.exec(`
+      DELETE FROM setting;     INSERT INTO setting(key, value) SELECT key, value FROM src.setting;
+      DELETE FROM period_time; INSERT INTO period_time(period, start_time, end_time) SELECT period, start_time, end_time FROM src.period_time;
+      INSERT INTO stanje(label, sort_order, color, confirmed, done) SELECT label, sort_order, color, confirmed, done FROM src.stanje;
+      INSERT INTO teacher(name) SELECT name FROM src.teacher;
+      INSERT INTO day(id, label, sort_order) SELECT id, label, sort_order FROM src.day;
+      INSERT INTO class(code, sort_order, stanje)
+        SELECT code, sort_order, (SELECT label FROM stanje ORDER BY sort_order, label LIMIT 1) FROM src.class;`);
+    if (body.students) conn.exec('INSERT INTO student(name, student_class, razrednik) SELECT name, student_class, razrednik FROM src.student');
+    conn.exec('COMMIT');
+    conn.exec('DETACH src');
+  } catch (e) {
+    conn.close();
+    for (const f of [file, file + '-wal', file + '-shm']) rmSync(f, { force: true });
+    throw e;
+  }
+  rounds.push(round); saveRounds();
+  conns.set(id, conn);
+  return { id, name, created_at: round.created_at };
+});
+route('PATCH', '/api/rounds/:id', async ({ id }, body) => {
+  const r = rounds.find(x => x.id === Number(id));
+  if (!r) throw new HttpError(404, 'Runda ne obstaja');
+  r.name = roundName(body.name, r.id); saveRounds();
+  return { id: r.id, name: r.name, created_at: r.created_at };
+});
+// Delete a round: its database is kept in data/backups/ (not deleted for good)
+route('DELETE', '/api/rounds/:id', async ({ id }) => {
+  const r = rounds.find(x => x.id === Number(id));
+  if (!r) throw new HttpError(404, 'Runda ne obstaja');
+  if (rounds.length === 1) throw new HttpError(400, 'Zadnje runde ni mogoče izbrisati');
+  mkdirSync(BACKUP_DIR, { recursive: true });
+  const backup = path.join(BACKUP_DIR, `runda-${slug(r.name)}-izbrisana-${stamp()}.db`);
+  const conn = conns.get(r.id);
+  snapshot(backup, conn);
+  conn.close(); conns.delete(r.id);
+  rounds = rounds.filter(x => x !== r); saveRounds();
+  for (const f of [roundFile(r), roundFile(r) + '-wal', roundFile(r) + '-shm']) rmSync(f, { force: true });
+  return { ok: true, backup: path.relative(__dirname, backup) };
+});
+
 // ---- Database export / import (Nastavitve → Baza podatkov) ----
 const MAIN_TABLES = ['class', 'slot_option', 'teacher', 'day', 'stanje', 'student', 'student_lesson', 'presenter'];
 
 // Consistent snapshot of the live database as a single file
-function snapshot(file) { rmSync(file, { force: true }); db.exec(`VACUUM INTO ${sqlPath(file)}`); }
+function snapshot(file, conn = db()) { rmSync(file, { force: true }); conn.exec(`VACUUM INTO ${sqlPath(file)}`); }
 
 route('GET', '/api/db/export', async () => {
-  const tmp = DB_PATH + '.export-tmp';
+  const tmp = roundFile(curRound()) + '.export-tmp';
   snapshot(tmp);
-  try { return new FileResponse(readFileSync(tmp), `predstavitve-${stamp()}.db`); }
+  try { return new FileResponse(readFileSync(tmp), `predstavitve-${slug(curRound().name)}-${stamp()}.db`); }
   finally { rmSync(tmp, { force: true }); }
 });
 
-// Replace the whole database with an uploaded .db file (a copy from "Prenesi kopijo baze").
+// Replace the current round's database with an uploaded .db file (a copy from "Prenesi kopijo baze").
 // The current database is saved to data/backups/ first.
 route('POST', '/api/db/import', async (_, body) => {
   if (body.length < 100 || body.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0')
     throw new HttpError(400, 'To ni SQLite baza (.db)');
-  const tmp = DB_PATH + '.import-tmp';
+  const round = curRound(), file = roundFile(round);
+  const tmp = file + '.import-tmp';
   for (const f of [tmp, tmp + '-wal', tmp + '-shm']) rmSync(f, { force: true });
   writeFileSync(tmp, body);
   const counts = {};
@@ -661,13 +751,13 @@ route('POST', '/api/db/import', async (_, body) => {
   }
   // keep the current database, then swap the files
   mkdirSync(BACKUP_DIR, { recursive: true });
-  const backup = path.join(BACKUP_DIR, `predstavitve-pred-uvozom-${stamp()}.db`);
+  const backup = path.join(BACKUP_DIR, `${path.basename(file, '.db')}-pred-uvozom-${stamp()}.db`);
   snapshot(backup);
-  db.close();
+  conns.get(round.id).close();
   try {
-    for (const f of [DB_PATH + '-wal', DB_PATH + '-shm']) rmSync(f, { force: true });
-    renameSync(tmp, DB_PATH);
-  } finally { openDb(); }   // reopen even if the swap failed, so the app keeps working
+    for (const f of [file + '-wal', file + '-shm']) rmSync(f, { force: true });
+    renameSync(tmp, file);
+  } finally { conns.set(round.id, openDbFile(file)); }   // reopen even if the swap failed, so the app keeps working
   return { ok: true, counts, backup: path.relative(__dirname, backup) };
 }, { raw: true });
 
@@ -729,6 +819,17 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (!url.pathname.startsWith('/api/')) return serveStatic(res, url.pathname);
   try {
+    await als.run(roundFor(req.headers['x-round'] || url.searchParams.get('round')), () => handle(req, res, url));
+  } catch (e) {
+    const known = !e.status && dbError(e);
+    const status = e.status || (known ? 400 : 500);
+    const msg = e.status ? e.message : known || 'Napaka na strežniku';
+    if (status === 500) console.error(e);
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: msg }));
+  }
+});
+
+async function handle(req, res, url) {
     for (const r of routes) {
       if (r.method !== req.method) continue;
       const m = url.pathname.match(r.re);
@@ -746,20 +847,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     throw new HttpError(404, 'Ni takšne poti');
-  } catch (e) {
-    const known = !e.status && dbError(e);
-    const status = e.status || (known ? 400 : 500);
-    const msg = e.status ? e.message : known || 'Napaka na strežniku';
-    if (status === 500) console.error(e);
-    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: msg }));
-  }
-});
+}
 
 server.listen(PORT, () => console.log(`Predstavitve: http://localhost:${PORT}`));
 
 // Clean shutdown (docker stop / Ctrl+C): stop accepting requests and close the database
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => {
   server.close();
-  try { db.close(); } catch { /* already closed */ }
+  for (const c of conns.values()) try { c.close(); } catch { /* already closed */ }
   process.exit(0);
 });

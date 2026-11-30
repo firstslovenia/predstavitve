@@ -51,6 +51,18 @@ The app image runs as the unprivileged `node` user, has a health check, and need
 | Profesorji, Urnik header, Stanje list | Nastavitve | tables `teacher`, `day`, `stanje` |
 | DijakiPredstavitve / SeznamZaPrfesorje (sistemska) | — | view `v_presenter` |
 
+## Runde predstavitev
+
+Each round (e.g. December 2026, Marec 2027) is its own SQLite file in `data/`: the first is `predstavitve.db`, new ones
+`runda-N.db`; `data/rounds.json` lists them (id, name, file). The round is picked in the header (kept per browser) and sent
+as the `X-Round` header; without it the server uses the newest round.
+
+- **Nastavitve → Runde predstavitev → Ustvari novo rundo** copies everything from Nastavitve of the current round
+  (settings, period times, stanja, teachers, days, classes); class stanje resets to the first stanje, no slots or presenters.
+  "prenesi tudi dijake" also copies students (name, oddelek, razrednik) without timetables.
+- Rename a round in the table; deleting one keeps its database in `data/backups/runda-…-izbrisana-*.db`.
+- Export / import of a .db file works on the current round only. Every round file is migrated on start.
+
 ## Nastavitve
 
 - **Baza podatkov** — download a copy / import a .db file (checked, current DB backed up to `data/backups/` first).

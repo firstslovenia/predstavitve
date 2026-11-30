@@ -26,8 +26,11 @@ function toast(msg, isErr = false) {
   clearTimeout(toast.timer); toast.timer = setTimeout(() => (t.hidden = true), isErr ? 6000 : Math.max(1200, msg.length * 60));
 }
 
+// Selected round (runda predstavitev); the server uses the newest one when none / an unknown one is sent
+const roundHeaders = () => (pref('round', '') ? { 'X-Round': pref('round', '') } : {});
 async function api(method, url, body) {
-  const res = await fetch(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(url, { method, headers: { ...roundHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); throw new Error(data.error); }
   if (method !== 'GET') toast('Shranjeno');
@@ -60,6 +63,9 @@ function keepFocus(fn) {
 async function loadMeta() {
   meta = await get('/api/meta');
   document.getElementById('teachers').replaceChildren(...meta.teachers.map(t => el('option', { value: t })));
+  setPref('round', meta.round.id);
+  document.getElementById('round').replaceChildren(...meta.rounds.map(r => el('option', { value: r.id, selected: r.id === meta.round.id }, r.name)));
+  document.title = `Predstavitve — ${meta.round.name}`;
   const nav = document.querySelector('nav a[href="#minili"]');
   if (nav) nav.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
 }
@@ -599,15 +605,17 @@ async function pageNastavitve(root) {
     const i = el('input');
     return el('div', { class: 'controls' }, el('label', {}, label, i), el('button', { onclick: async () => { await onAdd(i.value); reload(); } }, 'Dodaj'));
   };
+  const rounds = await get('/api/rounds');
+  const rName = el('input', { placeholder: 'npr. Marec 2027' }), rStudents = el('input', { type: 'checkbox', style: 'width:auto' });
   // Database backup download + import of a .db file
   const dbFile = el('input', { type: 'file', accept: '.db,.sqlite,.sqlite3' });
   const dbMsg = el('div', { class: 'report' });
   const importDb = async () => {
     const f = dbFile.files[0];
     if (!f) { toast('Najprej izberi datoteko .db', true); return; }
-    if (!confirm(`Uvozim "${f.name}"? Vsi trenutni podatki bodo zamenjani s podatki iz te datoteke.\nTrenutna baza se prej shrani v data/backups/.`)) return;
+    if (!confirm(`Uvozim "${f.name}" v rundo "${meta.round.name}"? Vsi podatki te runde bodo zamenjani s podatki iz te datoteke.\nTrenutna baza runde se prej shrani v data/backups/.`)) return;
     toast('Uvažam bazo …');
-    const res = await fetch('/api/db/import', { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+    const res = await fetch('/api/db/import', { method: 'POST', headers: { ...roundHeaders(), 'Content-Type': 'application/octet-stream' }, body: f });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); dbMsg.textContent = '✗ ' + (data.error || `Napaka ${res.status}`); return; }
     toast('Baza uvožena');
@@ -679,10 +687,33 @@ async function pageNastavitve(root) {
   const newCode = el('input', { placeholder: 'npr. G4A', class: 'room' });
 
   root.replaceChildren(
-    el('h2', {}, 'Baza podatkov'),
-    el('p', {}, 'Vsi podatki so v eni datoteki (data/predstavitve.db). Prenesi kopijo za varnost ali uvozi prej shranjeno kopijo.'),
+    el('h2', {}, 'Runde predstavitev'),
+    el('p', {}, 'Vsaka runda ima svoje oddelke, termine, predavatelje in dijake. Med rundami preklapljaš zgoraj (Runda). ' +
+      'Nova runda prenese vse iz Nastavitev trenutne runde (omejitve, čase ur, oddelke, profesorje, dneve, stanja); termini, stanja oddelkov in predavatelji so prazni.'),
     el('div', { class: 'controls' },
-      el('a', { href: '/api/db/export', download: '' }, el('button', { type: 'button' }, 'Prenesi kopijo baze')),
+      el('label', {}, 'Ime nove runde', rName),
+      el('label', { class: 'inline' }, rStudents, ' prenesi tudi dijake (brez urnikov)'),
+      el('button', { onclick: async () => {
+        const r = await api('POST', '/api/rounds', { name: rName.value, students: rStudents.checked });
+        setPref('round', r.id); toast(`Ustvarjena runda ${r.name}`); reload();
+      } }, 'Ustvari novo rundo')),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Runda', 'Ustvarjena', ''].map(h => el('th', {}, h)))),
+      el('tbody', {}, rounds.map(r => el('tr', { class: r.id === meta.round.id ? 'chosen' : '' },
+        el('td', {}, input(r.name, async v => { await api('PATCH', `/api/rounds/${r.id}`, { name: v }); reload(); }, { class: 'wide' })),
+        el('td', {}, new Date(r.created_at).toLocaleDateString('sl-SI')),
+        el('td', {}, r.id === meta.round.id ? el('small', { class: 'status' }, 'trenutna') :
+          el('button', { onclick: async () => { setPref('round', r.id); reload(); } }, 'Odpri'),
+          el('button', { class: 'del', disabled: rounds.length === 1, onclick: async () => {
+            if (!confirm(`Izbrišem rundo "${r.name}"? Njena baza se shrani v data/backups/.`)) return;
+            await api('DELETE', `/api/rounds/${r.id}`);
+            if (r.id === meta.round.id) localStorage.removeItem('pref.round');
+            reload();
+          } }, '✕')))))),
+
+    el('h2', {}, `Baza podatkov — runda ${meta.round.name}`),
+    el('p', {}, 'Podatki trenutne runde so v eni datoteki. Prenesi kopijo za varnost ali uvozi prej shranjeno kopijo (zamenja samo to rundo).'),
+    el('div', { class: 'controls' },
+      el('a', { href: `/api/db/export?round=${meta.round.id}`, download: '' }, el('button', { type: 'button' }, 'Prenesi kopijo baze')),
       el('label', {}, 'Uvozi bazo (.db)', dbFile),
       el('button', { onclick: importDb }, 'Uvozi')),
     dbMsg,
@@ -806,4 +837,5 @@ async function route() {
 }
 
 window.addEventListener('hashchange', async () => { await loadMeta(); route(); });
+document.getElementById('round').addEventListener('change', async e => { setPref('round', e.target.value); await loadMeta(); route(); });
 loadMeta().then(route).catch(e => (app.textContent = 'Ne morem doseči strežnika: ' + e.message));
