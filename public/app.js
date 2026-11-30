@@ -100,6 +100,15 @@ const CLASH_LEGEND = ['clash', 'Več predstavitev ob isti uri'];
 // =====================================================================
 // Termini — sheet "Profesorji(editstanje)"
 // =====================================================================
+// Stanje colour / "potrjeno" (Nastavitve → Stanja)
+const stanjeInfo = label => meta.stanja_info?.find(x => x.label === label);
+function paintColor(td, color) {
+  td.style.background = color || '';
+  if (!color) { td.style.color = ''; return; }
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+  td.style.color = 0.299 * r + 0.587 * g + 0.114 * b < 140 ? '#fff' : '';   // white text on dark colours
+}
+
 // Students who are "pripravljen manjkati" at a class's new slot were added to it
 function willingToast(code, w) {
   if (!w) return;
@@ -115,7 +124,19 @@ async function pageTermini(root) {
   const rows = classes.map(c => {
     const tr = el('tr');
     const optCells = [];
-    const paint = () => optCells.forEach((cells, n) => cells.forEach(td => td.classList.toggle('chosen', txt(c.chosen_option) === String(n))));
+    const stanjeTd = el('td'), optTd = el('td');
+    // chosen option cells green (bold when the stanje is "potrjeno"), Stanje cell in its colour,
+    // Izbrana opcija cell: primarna / alternativa / rabimo najdit alternativo
+    const paint = () => {
+      const st = stanjeInfo(c.stanje);
+      optCells.forEach((cells, n) => cells.forEach(td => {
+        const on = txt(c.chosen_option) === String(n);
+        td.classList.toggle('chosen', on);
+        td.classList.toggle('confirmed', on && !!st?.confirmed);
+      }));
+      paintColor(stanjeTd, st?.color);
+      optTd.className = c.chosen_option === null || c.chosen_option === '' ? 'opt-none' : Number(c.chosen_option) === 0 ? 'opt-primary' : 'opt-alt';
+    };
     const inputs = [];   // per option: { room, subject, teacher } inputs, refreshed after a fill from the timetable
     const saveOpt = async (n, field, value) => {
       const o = c.options[n];
@@ -141,11 +162,14 @@ async function pageTermini(root) {
     };
     tr.append(
       el('th', {}, c.code),
-      el('td', {}, select(['', ...meta.stanja], c.stanje, v => api('PATCH', `/api/classes/${encodeURIComponent(c.code)}`, { stanje: v }))),
-      el('td', {}, select(optionLabels(), c.chosen_option, async v => {
+      stanjeTd.appendChild(select(['', ...meta.stanja], c.stanje, async v => {
+        await api('PATCH', `/api/classes/${encodeURIComponent(c.code)}`, { stanje: v });
+        c.stanje = v || null; paint();
+      })) && stanjeTd,
+      optTd.appendChild(select(optionLabels(), c.chosen_option, async v => {
         willingToast(c.code, (await api('PATCH', `/api/classes/${encodeURIComponent(c.code)}`, { chosen_option: v })).willing);
         c.chosen_option = v === '' ? null : Number(v); paint();
-      })),
+      })) && optTd,
     );
     c.options.forEach((o, n) => {
       const f = inputs[n] = {
@@ -176,7 +200,9 @@ async function pageTermini(root) {
           groupHead.map(h => el('th', { colspan: 5 }, h))),
         el('tr', {}, groupHead.map(() => ['Dan', 'Ura', 'Učilnica', 'Predmet to uro', 'Učitelj'].map(h => el('th', {}, h))))),
       el('tbody', {}, rows)),
-    legend([['chosen', 'Izbrana opcija (ta termin velja)']]),
+    legend([['chosen', 'Izbrana opcija (ta termin velja)'], ['chosen confirmed', 'Izbrana opcija, stanje je potrjeno (krepko)'],
+      ['opt-primary', 'Izbrana: primarna opcija'], ['opt-alt', 'Izbrana: alternativa'], ['opt-none', 'Rabimo najdit alternativo']]),
+    el('p', {}, 'Barve stanj in katera stanja pomenijo "potrjeno" nastaviš v ', el('a', { href: '#nastavitve' }, 'Nastavitvah'), '.'),
   );
 }
 
@@ -423,7 +449,7 @@ async function pageDijaki(root) {
     const cell = (d, p) => lessons.find(l => l.day_id === d && l.period === p) || { day_id: d, period: p, jaka: null, opravicilo: null, willing: 0 };
     // cell colour: Opravičilo / Jaka (same colours as on Predstavitve), unpicked group = peach
     const cellClass = c => {
-      const unpicked = c.alternatives && !c.teacher;
+      const unpicked = c.alternatives && !c.manual && !c.teacher;
       if (allExcused || c.opravicilo === 1) return 'c-green';
       if (unpicked) return 'c-peach';
       if (c.jaka === 1) return 'c-yellow';
@@ -458,7 +484,7 @@ async function pageDijaki(root) {
     editor.replaceChildren(
       el('h2', {}, `Urnik: ${selected}`),
       el('p', {}, 'V vsako uro vpiši predmet in profesorja, ali pa urnik uvozi z v.sync.si. "/" = prosta ura (dijaku ni treba opravičila). ' +
-        'Pri uvoženem urniku prazna ura pomeni prosto. Pri skupinah izbereš skupino za vsako uro posebej ("— nič —" izbiro pobriše), ' +
+        'Pri uvoženem urniku prazna ura pomeni prosto. Pri skupinah izbereš skupino za vsako uro posebej ("nič — prosto" = dijak ni v nobeni skupini, ura je prosta; "— izberi skupino —" izbiro pobriše), ' +
         'ali pa vpišeš katerikoli predmet in profesorja — ročni vnos ostane tudi ob ponovnem uvozu. ' +
         'Pri vsaki uri nastaviš J (Jaka), opr. (opravičilo) in manjkam (pripravljen manjkati: doda ga na vse predstavitve ob tej uri).'),
       el('div', { class: 'controls' },
@@ -481,13 +507,16 @@ async function pageDijaki(root) {
           if (c.alternatives) {
             // parallel group lessons from v.sync.si: the student picks their group — for this hour only
             const unpicked = !c.manual && !c.teacher;
-            const cur = unpicked ? -1 : c.alternatives.findIndex(a => a.subject === c.subject && a.teacher === c.teacher);
-            const opts = [['', '— nič —'], ...c.alternatives.map((a, i) => [i, `${a.subject} – ${a.teacher || '?'}${a.room ? ' (' + a.room + ')' : ''}`])];
-            if (!unpicked && cur < 0) opts.push(['x', `drugo: ${c.subject || '–'} – ${c.teacher || '–'}`]);
+            const free = !!c.manual && c.subject === '/' && !c.teacher;   // in none of the groups
+            const cur = unpicked || free ? -1 : c.alternatives.findIndex(a => a.subject === c.subject && a.teacher === c.teacher);
+            const opts = [['', '— izberi skupino —'], ['free', 'nič — prosto (ni v nobeni skupini)'],
+              ...c.alternatives.map((a, i) => [i, `${a.subject} – ${a.teacher || '?'}${a.room ? ' (' + a.room + ')' : ''}`])];
+            if (!unpicked && !free && cur < 0) opts.push(['x', `drugo: ${c.subject || '–'} – ${c.teacher || '–'}`]);
             td.title = 'Skupina — izbira velja samo za to uro. Spodaj lahko vpišeš katerikoli predmet in profesorja.';
-            td.append(select(opts, unpicked ? '' : cur < 0 ? 'x' : cur, async v => {
+            td.append(select(opts, unpicked ? '' : free ? 'free' : cur < 0 ? 'x' : cur, async v => {
               if (v === 'x') return;
-              await api('PUT', `/api/students/${enc(selected)}/lessons/choice`, { day_id: d.id, period: p, index: v === '' ? null : Number(v) });
+              await api('PUT', `/api/students/${enc(selected)}/lessons/choice`,
+                { day_id: d.id, period: p, index: v === '' ? null : v === 'free' ? 'free' : Number(v) });
               renderEditor();
             }, { class: 'group' }));
           }
@@ -693,8 +722,21 @@ async function pageNastavitve(root) {
         el('td', {}, el('button', { class: 'del', onclick: async () => { if (confirm(`Izbrišem ${d.label}?`)) { await api('DELETE', `/api/days/${d.id}`); reload(); } } }, '✕')))))),
     el('h2', {}, 'Stanja'),
     addForm('Novo stanje', label => api('POST', '/api/stanja', { label })),
-    el('table', {}, el('tbody', {}, meta.stanja.map(s => el('tr', {}, el('td', {}, s),
-      el('td', {}, el('button', { class: 'del', onclick: async () => { if (confirm(`Izbrišem stanje "${s}"?`)) { await api('DELETE', `/api/stanja/${enc(s)}`); reload(); } } }, '✕')))))));
+    el('p', {}, 'Barva pobarva celico Stanje na strani Termini. "Potrjeno" = izbrana opcija oddelka s tem stanjem je krepka.'),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Stanje', 'Barva', 'Potrjeno', ''].map(h => el('th', {}, h)))),
+      el('tbody', {}, meta.stanja_info.map(s => {
+        const label = el('td', {}, s.label);
+        paintColor(label, s.color);
+        const patch = async body => { await api('PATCH', `/api/stanja/${enc(s.label)}`, body); await loadMeta(); };
+        return el('tr', {}, label,
+          el('td', { style: 'white-space:nowrap' },
+            el('input', { type: 'color', value: s.color || '#ffffff', style: 'width:3em; padding:0',
+              onchange: async e => { s.color = e.target.value; paintColor(label, s.color); await patch({ color: s.color }); } }),
+            el('button', { class: 'mini', title: 'Brez barve', onclick: async () => { await patch({ color: null }); reload(); } }, '✕')),
+          el('td', { style: 'text-align:center' }, el('input', { type: 'checkbox', checked: !!s.confirmed, style: 'width:auto',
+            onchange: e => patch({ confirmed: e.target.checked }) })),
+          el('td', {}, el('button', { class: 'del', onclick: async () => { if (confirm(`Izbrišem stanje "${s.label}"?`)) { await api('DELETE', `/api/stanja/${enc(s.label)}`); reload(); } } }, '✕')));
+      }))));
 }
 
 // ---------- router ----------

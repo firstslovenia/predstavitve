@@ -1,9 +1,9 @@
--- Predstavitve po razredih — SQLite schema (version 3)
+-- Predstavitve po razredih — SQLite schema (version 4)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 3;
+PRAGMA user_version = 4;
 
 -- App settings (Nastavitve → Omejitve)
 CREATE TABLE setting (
@@ -31,7 +31,9 @@ CREATE TABLE day (
 -- Dropdown values of column "Stanje".
 CREATE TABLE stanje (
   label TEXT PRIMARY KEY,
-  sort_order INTEGER NOT NULL DEFAULT 0
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  color TEXT CHECK (color IS NULL OR color GLOB '#[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]'),  -- cell colour on Termini
+  confirmed INTEGER NOT NULL DEFAULT 0 CHECK (confirmed IN (0, 1))   -- "potrjeno": the chosen option is shown bold
 );
 
 -- One row per class (Oddelek) — sheets "Profesorji(editstanje)" + "Predstavitve(editdijaki)".

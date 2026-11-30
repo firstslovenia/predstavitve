@@ -69,3 +69,9 @@ label.inline { flex-direction: row !important; align-items: center; gap: 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; font-family: system-ui, sans-serif; }
 .chip { padding: 2px 6px; border-radius: 3px; font-weight: 600; font-size: 13px; }
 button.mini { padding: 0 4px; margin-left: 2px; font-size: 12px; min-width: 0; }
+
+/* Termini: chosen option column + confirmed (potrjeno) option */
+.opt-primary { background: #cfe2f3; }
+.opt-alt     { background: #fce5cd; }
+.opt-none    { background: #ea9999; }
+.confirmed, .confirmed input, .confirmed select { font-weight: 700; }

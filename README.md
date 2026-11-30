@@ -39,7 +39,7 @@ The app image runs as the unprivileged `node` user, has a health check, and need
 
 | Spreadsheet sheet | Page | Where the logic lives |
 |---|---|---|
-| Profesorji(editstanje) | Termini | tables `class`, `slot_option` |
+| Profesorji(editstanje) | Termini | tables `class`, `slot_option` — Izbrana opcija is blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo) |
 | Predstavitve(editdijaki) | Predstavitve | table `presenter`, view `v_class` (status, counts) |
 | Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
 | UrnikDijaka | Urnik dijaka | `GET /api/student-schedule` |
@@ -55,6 +55,8 @@ The app image runs as the unprivileged `node` user, has a health check, and need
 - **Baza podatkov** — download a copy / import a .db file (checked, current DB backed up to `data/backups/` first).
 - **Omejitve** — max periods per day (grids, 1–20), max alternatives besides the primary option (0–10), max presenters per class (1–20).
   A limit can't be set below what is already in use (the error says which class).
+- **Stanja** — add / delete, a colour for each (colours the Stanje cell on Termini) and **Potrjeno**
+  (the chosen option of a class with that stanje is bold). Defaults: dobil dovoljenje and opravili predstavitev are potrjeno.
 - **Oddelki** — add / rename / delete (also several at once), and a generator for all letter + number + letter combinations,
   e.g. `G, E, R` × `1-4` × `A-D` → G1A … R4D (existing ones are skipped, a preview shows the list first).
 
@@ -78,7 +80,7 @@ a free hour gives `/`. Teachers missing from the list are added like in the stud
 
 ## Database versions
 
-`db/schema.sql` carries `PRAGMA user_version` (now 3: per-hour group choice and `manjkam`; the old `student_group` table is gone —
+`db/schema.sql` carries `PRAGMA user_version` (4: stanje colour + potrjeno; 3: per-hour group choice and `manjkam`; the old `student_group` table is gone —
 hours where a group was picked are kept as hand-set). An older database is migrated automatically on start (a copy is saved to
 `data/backups/predstavitve-pred-migracijo-*.db` first), and an older .db file is migrated when imported.
 
@@ -89,7 +91,8 @@ Data comes from the easistent-tt API behind v.sync.si: `GET https://182.eatt.syn
 
 - Day labels like `SREDA 2. 12.` are turned into dates and looked up in the right school week; substitutions are included and cancelled lessons count as free.
 - Teachers are matched to the Profesorji list by first initial + surname; unmatched ones are added under their short name (rename them in Nastavitve — the rename carries over everywhere).
-- Hours with parallel groups are peach until a group is picked. The choice is per hour (`— nič —` clears it again).
+- Hours with parallel groups are peach until a group is picked. The choice is per hour: a group, `nič — prosto` (in none of the groups: the hour counts as free `/`, no excuse needed),
+  or `— izberi skupino —` (clears it; such hours are listed as `A / B` with no teacher).
   Under the dropdown, any subject and any teacher from the list can be typed instead (in every hour).
   Hours set by hand (`student_lesson.manual = 1`) are kept on the next import; the other hours are replaced.
 - After an import, an empty hour counts as free (`/`).

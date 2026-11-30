@@ -55,6 +55,8 @@ function migrate(conn) {
     if (oldTables.includes('student_lesson') && !cols('old__student_lesson').includes('manual')) {
       conn.exec('UPDATE student_lesson SET manual = 1 WHERE alternatives IS NOT NULL AND teacher IS NOT NULL');
     }
+    // v3 → v4: stanja get a colour and a "potrjeno" flag
+    if (oldTables.includes('stanje') && !cols('old__stanje').includes('color')) stanjeDefaults(conn);
     for (const t of oldTables) conn.exec(`DROP TABLE "old__${t}"`);
     const fk = conn.prepare('PRAGMA foreign_key_check').all();
     if (fk.length) throw new Error(`${fk.length} pokvarjenih povezav po migraciji`);
@@ -65,8 +67,20 @@ function migrate(conn) {
 }
 
 // Dropdown values of "Stanje" for a new database without seed.sql
-const DEFAULT_STANJA = ['nismo pisal prof.', 'pisal prof', 'dobil dovoljenje', 'nismo dobil dovoljenja', 'opravili predstavitev',
-  'pišejo test tist teden, probi najdit alternativo če se da'];
+// Default stanja with their colour and whether they mean "potrjeno" (confirmed)
+const DEFAULT_STANJA = [
+  ['nismo pisal prof.', '#f4cccc', 0],
+  ['pisal prof', '#fff2cc', 0],
+  ['dobil dovoljenje', '#b7e1cd', 1],
+  ['nismo dobil dovoljenja', '#e06666', 0],
+  ['opravili predstavitev', '#a4c2f4', 1],
+  ['pišejo test tist teden, probi najdit alternativo če se da', '#f9cb9c', 0],
+];
+// Give the default stanja their colour / confirmed flag (only where no colour is set yet)
+function stanjeDefaults(conn) {
+  const up = conn.prepare('UPDATE stanje SET color = ?, confirmed = ? WHERE label = ? AND color IS NULL');
+  for (const [label, color, confirmed] of DEFAULT_STANJA) up.run(color, confirmed, label);
+}
 
 let db;
 function openDb() {
@@ -79,10 +93,11 @@ function openDb() {
     const seed = path.join(__dirname, 'db', 'seed.sql');
     if (existsSync(seed)) {
       db.exec(readFileSync(seed, 'utf8'));
+      stanjeDefaults(db);
       console.log('Nova baza ustvarjena iz db/schema.sql + db/seed.sql:', DB_PATH);
     } else {
-      const ins = db.prepare('INSERT INTO stanje(label, sort_order) VALUES (?, ?)');
-      DEFAULT_STANJA.forEach((label, i) => ins.run(label, i));
+      const ins = db.prepare('INSERT INTO stanje(label, sort_order, color, confirmed) VALUES (?, ?, ?, ?)');
+      DEFAULT_STANJA.forEach(([label, color, confirmed], i) => ins.run(label, i, color, confirmed));
       console.log('Nova prazna baza (ni db/seed.sql) — podatke dodaj v Nastavitvah ali uvozi .db datoteko:', DB_PATH);
     }
   } else if (db.prepare('PRAGMA user_version').get().user_version < SCHEMA_VERSION) {
@@ -174,6 +189,7 @@ route('GET', '/api/meta', async () => ({
   days: await q('SELECT id, label FROM day ORDER BY sort_order, id'),
   teachers: (await q('SELECT name FROM teacher ORDER BY name')).map(r => r.name),
   stanja: (await q('SELECT label FROM stanje ORDER BY sort_order, label')).map(r => r.label),
+  stanja_info: await q('SELECT label, color, confirmed FROM stanje ORDER BY sort_order, label'),
   students: (await q('SELECT name FROM student ORDER BY name')).map(r => r.name),
   settings: settings(),
   periods: settings().max_periods,
@@ -324,7 +340,7 @@ route('DELETE', '/api/presenters/:id', async ({ id }) => { await q('DELETE FROM 
 const required = label => v => { const s = empty(v); if (!s) throw new HttpError(400, `Manjka ${label}`); return s; };
 route('GET', '/api/students', async () =>
   q(`SELECT s.*, (SELECT count(*) FROM student_lesson l WHERE l.student_name = s.name AND (l.subject IS NOT NULL OR l.teacher IS NOT NULL)) AS n_lessons,
-            (SELECT count(*) FROM student_lesson l WHERE l.student_name = s.name AND l.alternatives IS NOT NULL AND l.teacher IS NULL) AS n_unpicked,
+            (SELECT count(*) FROM student_lesson l WHERE l.student_name = s.name AND l.alternatives IS NOT NULL AND l.teacher IS NULL AND l.manual = 0) AS n_unpicked,
             (SELECT count(*) FROM presenter p WHERE p.student_name = s.name) AS n_presentations
      FROM student s ORDER BY s.student_class IS NULL, s.student_class, s.name`));
 route('POST', '/api/students', async (_, body) =>
@@ -352,19 +368,20 @@ route('PUT', '/api/students/:name/lessons', async ({ name }, body) => {
   dropEmptyLesson(name, day, period);
   return { ok: true };
 });
-// Pick one of the parallel group lessons for this hour only; index null = no choice ("nič")
+// Pick one of the parallel group lessons for this hour only.
+// index null = not picked yet; index "free" = the student is in none of the groups ("nič — prosto": subject '/', no excuse needed)
 route('PUT', '/api/students/:name/lessons/choice', async ({ name }, body) => {
-  const day = intOrNull(body.day_id), period = intOrNull(body.period), idx = intOrNull(body.index);
+  const day = intOrNull(body.day_id), period = intOrNull(body.period), free = body.index === 'free', idx = free ? null : intOrNull(body.index);
   const alts = q('SELECT alternatives FROM student_lesson WHERE student_name=$1 AND day_id=$2 AND period=$3', [name, day, period]).map(parseAlts)[0]?.alternatives;
   if (!alts) throw new HttpError(400, 'Ta ura nima skupin');
   if (idx !== null && !alts[idx]) throw new HttpError(400, 'Ni takšne skupine');
-  const r = idx === null ? unpicked(alts) : { subject: alts[idx].subject, teacher: alts[idx].teacher };
+  const r = free ? { subject: '/', teacher: null } : idx === null ? unpicked(alts) : { subject: alts[idx].subject, teacher: alts[idx].teacher };
   q('UPDATE student_lesson SET subject=$4, teacher=$5, manual=$6 WHERE student_name=$1 AND day_id=$2 AND period=$3',
-    [name, day, period, r.subject, r.teacher, idx === null ? 0 : 1]);
+    [name, day, period, r.subject, r.teacher, free || idx !== null ? 1 : 0]);
   return { ok: true };
 });
 // An hour with groups where nothing is picked yet
-const unpicked = alts => ({ subject: [...new Set(alts.map(a => a.subject))].join(' / '), teacher: null });
+const unpicked = alts => ({ subject: alts.map(a => a.subject).join(' / '), teacher: null });
 // Remove a timetable row that no longer holds anything (a hand-cleared hour of an imported timetable stays: it means "free")
 function dropEmptyLesson(name, day, period) {
   q(`DELETE FROM student_lesson WHERE student_name=$1 AND day_id=$2 AND period=$3
@@ -460,6 +477,13 @@ route('POST', '/api/stanja', async (_, body) => {
   const label = empty(body.label); if (!label) throw new HttpError(400, 'Manjka stanje');
   return (await q('INSERT INTO stanje(label, sort_order) VALUES ($1, (SELECT COALESCE(MAX(sort_order),0)+1 FROM stanje)) RETURNING *', [label]))[0];
 });
+route('PATCH', '/api/stanja/:label', async ({ label }, body) => {
+  const color = v => { const c = empty(v); if (c && !/^#[0-9a-f]{6}$/i.test(c)) throw new HttpError(400, 'Barva mora biti #rrggbb'); return c; };
+  const [sql, params] = buildUpdate('stanje', body, { color, confirmed: v => !!v }, 'label = $1', [label]);
+  const rows = q(sql, params);
+  if (!rows.length) throw new HttpError(404, 'Stanje ne obstaja');
+  return rows[0];
+});
 route('DELETE', '/api/stanja/:label', async ({ label }) => { await q('DELETE FROM stanje WHERE label=$1', [label]); return { ok: true }; });
 
 // ---- Timetable import from v.sync.si ----
@@ -499,7 +523,7 @@ async function importStudent(name) {
     for (const m of manual) q(`INSERT INTO student_lesson(student_name, day_id, period, subject, teacher, manual) VALUES ($1,$2,$3,$4,$5,1)
       ON CONFLICT (student_name, day_id, period) DO UPDATE SET subject=$4, teacher=$5, manual=1`, [name, m.day_id, m.period, m.subject, m.teacher]);
     restoreFlags(name, flags);
-    ambiguous = q('SELECT count(*) AS n FROM student_lesson WHERE student_name=$1 AND alternatives IS NOT NULL AND teacher IS NULL', [name])[0].n;
+    ambiguous = q('SELECT count(*) AS n FROM student_lesson WHERE student_name=$1 AND alternatives IS NOT NULL AND teacher IS NULL AND manual = 0', [name])[0].n;
     q("UPDATE student SET imported_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE name = $1", [name]);
   });
   return { name, lessons: result.lessons.length, days: new Set(result.lessons.map(l => l.day_id)).size, ambiguous,
