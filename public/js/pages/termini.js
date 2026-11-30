@@ -68,10 +68,37 @@ export default async function pageTermini(root) {
     return tr;
   };
 
+  // Razredne ure (RUR) of all classes from v.sync.si into the first empty options; the report survives the re-render
+  const report = el('div', { class: 'report' }, sessionStorage.getItem('rur.report') || '');
+  sessionStorage.removeItem('rur.report');
+  const importRur = async () => {
+    if (!confirm('Za vsak oddelek poiščem razredne ure (RUR) na dnevih predstavitev in jih vpišem v prve prazne opcije ' +
+      '(primarna, nato alternative). Izpolnjenih opcij ne spreminjam.\nTrenutna baza se prej shrani v data/backups/.')) return;
+    toast('Berem razredne ure z v.sync.si …');
+    let r;
+    try { r = await api('POST', '/api/classes/import-rur'); } catch { return; }
+    const lines = [`✓ Vpisanih ${r.added.length} razrednih ur v ${new Set(r.added.map(a => a.code)).size} oddelkov` +
+      (r.existing ? ` (${r.existing} jih je že bilo v opcijah)` : '') + '.'];
+    if (r.full.length) lines.push(`Ni prazne opcije (povečaj Največ alternativ v Nastavitvah): ${r.full.join(', ')}`);
+    if (r.tooLate.length) lines.push(`Po zadnji uri dneva (Največ ur na dan): ${r.tooLate.join(', ')}`);
+    if (r.noRur.length) lines.push(`Brez razredne ure na dnevih predstavitev: ${r.noRur.join(', ')}`);
+    if (r.unknownClasses.length) lines.push(`Oddelki na v.sync.si, ki jih ni na seznamu: ${r.unknownClasses.join(', ')}`);
+    if (r.unknownDays.length) lines.push(`Dnevi brez datuma na v.sync.si: ${r.unknownDays.join(', ')}`);
+    if (r.addedTeachers.length) lines.push(`Dodani profesorji (preimenuj jih v Nastavitvah): ${r.addedTeachers.join(', ')}`);
+    if (r.willing.length) lines.push(`Dodani dijaki, pripravljeni manjkati: ${r.willing.join(', ')}`);
+    lines.push(`Prejšnja baza je shranjena v ${r.backup}`);
+    sessionStorage.setItem('rur.report', lines.join('\n'));
+    if (r.addedTeachers.length) await loadMeta();
+    pageTermini(root);
+  };
+
   root.replaceChildren(
     el('h2', {}, 'Termini po oddelkih'),
     el('p', {}, 'Oddelke dodajaš in brišeš v ', el('a', { href: '#nastavitve' }, 'Nastavitvah'), '; tam nastaviš tudi število alternativ, ure in barve stanj. ' +
       'Ko izbereš dan in uro, se učilnica, predmet in učitelj izpolnijo iz urnika oddelka na v.sync.si (↻ jih prebere znova).'),
+    el('div', { class: 'controls' }, el('button', { onclick: importRur,
+      title: 'Razredne ure vseh oddelkov na dnevih predstavitev vpiše v prve prazne opcije' }, 'Vnesi razredne ure (RUR) z v.sync.si')),
+    report,
     el('table', {},
       el('thead', {},
         el('tr', {}, el('th', { rowspan: 2 }, 'Oddelek'), el('th', { rowspan: 2 }, 'Stanje'), el('th', { rowspan: 2 }, 'Izbrana opcija'),

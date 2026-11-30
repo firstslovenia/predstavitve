@@ -103,3 +103,37 @@ export async function classLessons(className, days, ourTeachers) {
   }
   return { lessons, unknownDays: unknown, classKey };
 }
+
+// Razredna ura: short name RUR (long "Razredna ura …")
+const isClassHour = e => /^rur$/i.test(e.title.short.trim()) || /^razredna ura/i.test((e.title.long || '').trim());
+
+/**
+ * Razredne ure (RUR) of every class on our days (Termini → Vnesi razredne ure).
+ * Returns { slots: [{ className, day_id, period, room, teacher, apiTeacher }], unknownDays }.
+ * Cancelled ones are left out; a RUR split into groups is one slot (rooms joined, a teacher only if they all share one).
+ */
+export async function classHourSlots(days, ourTeachers) {
+  const { map, unknown } = await resolveDays(days);
+  const bySlot = new Map();
+  for (const [dayId, { week, dayIndex }] of Object.entries(map)) {
+    const data = await fetchWeek(week);
+    const classes = new Map(data.classes.map(c => [c.key, c.display]));
+    const teachers = new Map(data.teachers.map(t => [t.key, t]));
+    for (const e of data.week.events) {
+      if (e.dayIndex !== dayIndex || e.flags.includes('CANCELED') || !isClassHour(e)) continue;
+      const className = classes.get(e.classKey) || e.classKey, period = e.periodIndex + 1;  // API period 0 = our 1. ura
+      const key = `${className}|${dayId}|${period}`;
+      if (!bySlot.has(key)) bySlot.set(key, { className, day_id: Number(dayId), period, rooms: [], teachers: [] });
+      const s = bySlot.get(key), t = teachers.get(e.teacherKey);
+      if (e.classroomKey) s.rooms.push(e.classroomKey);
+      if (e.teacherKey) s.teachers.push({ apiTeacher: t ? t.short : e.teacherKey, teacher: t ? matchTeacher(t, ourTeachers) : null });
+    }
+  }
+  const slots = [...bySlot.values()].map(({ rooms, teachers, ...s }) => {
+    const uniq = [...new Map(teachers.map(t => [t.apiTeacher, t])).values()];
+    return { ...s, room: [...new Set(rooms)].join(' / ') || null, ...(uniq.length === 1 ? uniq[0] : { teacher: null, apiTeacher: '' }) };
+  });
+  return { slots, unknownDays: unknown };
+}
+
+export const sameClass = (a, b) => norm(a) === norm(b);

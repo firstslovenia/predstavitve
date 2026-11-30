@@ -118,6 +118,13 @@ Every hour holds subject, teacher, **J** (Jaka: 1 = verjetno lahko, 0 = profesor
 Choosing an option's day and hour fills Učilnica, Predmet to uro and Učitelj from the class's timetable on v.sync.si
 (↻ reads it again). Parallel groups give e.g. `RAOSv / PRAPv` with no teacher; a free hour gives `/`.
 
+**Vnesi razredne ure (RUR) z v.sync.si** (`POST /api/classes/import-rur`) looks up the razredna ura (subject `RUR`) of every
+class on our days and writes each one into the class's first empty option (primarna, then alternative 1, 2 …), with room
+and teacher. Filled options are never changed and a RUR already in an option is skipped, so it can be run again. The report
+lists classes with no RUR on our days, RURs with no empty option left (raise Največ alternativ) or after the last period,
+and v.sync.si classes missing from Oddelki. A cancelled RUR doesn't count; one split into groups gives `101 / 102` and no
+teacher. The database is saved to `data/backups/…-pred-uvozom-rur-*.db` first.
+
 ## Minili termini
 
 A presentation appears once its chosen slot has ended: the day label's date (year closest to today) plus the period's end

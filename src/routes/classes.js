@@ -2,7 +2,8 @@
 import { HttpError, int, required, route, text, updateSql } from '../http.js';
 import { addMissingTeachers, one, q, settings, teacherNames, tx } from '../store.js';
 import { addPresenter, addWilling } from '../presenters.js';
-import { classLessons } from '../vsync.js';
+import { backupCurrent } from '../rounds.js';
+import { classHourSlots, classLessons, sameClass } from '../vsync.js';
 
 // Each class with its status (v_class), all its options and its presenters (v_presenter)
 route('GET', '/api/classes', () => {
@@ -85,6 +86,55 @@ route('POST', '/api/classes/:code/options/:n/fill', async ({ code, n }) => {
   const row = one('UPDATE slot_option SET room = $3, subject = $4, teacher = $5 WHERE class_code = $1 AND option_no = $2 RETURNING *',
     [code, o.option_no, fill.room, fill.subject, fill.teacher]);
   return { ...row, groups: opts.length > 1 ? opts.length : 0, free: !opts.length, addedTeachers };
+});
+
+// Razredne ure (RUR) of all classes from v.sync.si: every RUR on our days goes into the class's first empty option
+// (primarna, then alternative 1, 2 …). Filled options are never changed; a RUR already in an option is skipped.
+// The database is saved to data/backups/ first.
+route('POST', '/api/classes/import-rur', async () => {
+  const days = q('SELECT id, label, sort_order FROM day ORDER BY sort_order, id');
+  if (!days.length) throw new HttpError(400, 'Najprej dodaj dneve predstavitev v Nastavitvah');
+  let r;
+  try { r = await classHourSlots(days, teacherNames()); } catch (e) { throw new HttpError(502, e.message); }
+  if (r.unknownDays.length === days.length) throw new HttpError(400, `Nobenega dneva ni bilo mogoče najti na v.sync.si (${r.unknownDays.join(', ')})`);
+  const { max_alternatives, max_periods } = settings();
+  const dayOrder = new Map(days.map((d, i) => [d.id, i]));
+  r.slots.sort((a, b) => dayOrder.get(a.day_id) - dayOrder.get(b.day_id) || a.period - b.period);
+  const backup = backupCurrent('pred-uvozom-rur');
+  const out = tx(() => {
+    const classes = q('SELECT code FROM class ORDER BY sort_order, code').map(c => c.code);
+    const res = { added: [], existing: 0, full: [], tooLate: [], noRur: [], unknownClasses: [], addedTeachers: [], willing: [] };
+    const used = new Set();
+    for (const code of classes) {
+      const mine = r.slots.filter(s => sameClass(s.className, code));
+      mine.forEach(s => used.add(s));
+      if (!mine.length) { res.noRur.push(code); continue; }
+      const options = q('SELECT * FROM slot_option WHERE class_code = $1', [code]);
+      const isEmpty = n => { const o = options.find(x => x.option_no === n);
+        return !o || [o.day_id, o.period, o.room, o.subject, o.teacher].every(v => v === null); };
+      let changed = false;
+      for (const s of mine) {
+        if (options.some(o => o.day_id === s.day_id && o.period === s.period)) { res.existing++; continue; }
+        const label = `${code} ${days.find(d => d.id === s.day_id).label} ${s.period}. ura`;
+        if (s.period > max_periods) { res.tooLate.push(label); continue; }
+        const n = Array.from({ length: max_alternatives + 1 }, (_, i) => i).find(isEmpty);
+        if (n === undefined) { res.full.push(label); continue; }
+        res.addedTeachers.push(...addMissingTeachers([s]));
+        const row = one(`INSERT INTO slot_option(class_code, option_no, day_id, period, room, subject, teacher)
+          VALUES ($1, $2, $3, $4, $5, 'RUR', $6)
+          ON CONFLICT (class_code, option_no) DO UPDATE SET day_id = $3, period = $4, room = $5, subject = 'RUR', teacher = $6
+          RETURNING *`, [code, n, s.day_id, s.period, s.room, s.teacher]);
+        const i = options.findIndex(o => o.option_no === n);
+        if (i >= 0) options[i] = row; else options.push(row);
+        res.added.push({ code, option_no: n, day: days.find(d => d.id === s.day_id).label, period: s.period, room: s.room, teacher: s.teacher });
+        changed = true;
+      }
+      if (changed) res.willing.push(...addWilling({ classCode: code }).added.map(name => `${code}: ${name}`));
+    }
+    res.unknownClasses = [...new Set(r.slots.filter(s => !used.has(s)).map(s => s.className))].sort();
+    return res;
+  });
+  return { ...out, unknownDays: r.unknownDays, backup };
 });
 
 // ---- presenters (their class, razrednik, subject, teacher, Jaka and Opravičilo come from the student — v_presenter) ----

@@ -45,6 +45,14 @@ export const listRounds = () => rounds.map(pub);
 // Consistent copy of a round's database as one file
 function snapshot(file, conn = currentDb()) { rmSync(file, { force: true }); conn.exec(`VACUUM INTO ${sqlPath(file)}`); }
 
+// Copy of the current round's database in data/backups/ before a bulk change (e.g. "pred-uvozom-rur"); returns its path
+export function backupCurrent(what) {
+  mkdirSync(BACKUP_DIR, { recursive: true });
+  const file = path.join(BACKUP_DIR, `${path.basename(fileOf(currentRound()), '.db')}-${what}-${stamp()}.db`);
+  snapshot(file);
+  return rel(file);
+}
+
 function checkName(name, exceptId) {
   if (rounds.some(r => r.id !== exceptId && r.name.toLowerCase() === name.toLowerCase())) throw new HttpError(400, `Runda "${name}" že obstaja`);
 }
