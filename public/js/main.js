@@ -26,7 +26,7 @@ async function route() {
 }
 const refresh = async () => { await loadMeta(); route(); };
 
-// Tema: Samodejno (system) / Svetla / Temna — applied before the first paint by index.html
+// Tema: Samodejno (system) / Svetla / Temna / Aurora — applied before the first paint by index.html
 const theme = document.getElementById('theme');
 theme.value = pref('theme', '');
 theme.addEventListener('change', () => {

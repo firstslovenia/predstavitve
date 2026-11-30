@@ -15,7 +15,7 @@ No npm dependencies, no build step.
 - A new database is created from `db/schema.sql`, plus `db/seed.sql` if it exists. `db/seed.sql` holds the school's data
   from the spreadsheet (teachers, classes, slots) and is **not in git**. Without it the app starts empty: add data in
   Nastavitve or import a `.db` file. `npm run db:reset` deletes the first round's database so it is created again.
-- **Tema** (header): Samodejno follows the system's light / dark setting; Svetla / Temna override it (kept per browser).
+- **Tema** (header): Samodejno follows the system's light / dark setting; Svetla / Temna override it, Aurora is a dark theme with violet / cyan gradients and glows (kept per browser).
 
 ## Docker / Portainer (HTTPS)
 
