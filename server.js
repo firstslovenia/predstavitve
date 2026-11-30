@@ -43,7 +43,7 @@ function migrate(conn) {
       if (!conn.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t)) continue;
       const old = new Set(cols(`old__${t}`));
       const common = cols(t).filter(c => old.has(c)).map(c => `"${c}"`).join(', ');
-      if (t === 'setting') conn.exec('DELETE FROM setting');
+      conn.exec(`DELETE FROM "${t}"`);   // the schema's default rows (settings, period times) give way to the old data
       conn.exec(`INSERT INTO "${t}"(${common}) SELECT ${common} FROM "old__${t}"`);
     }
     // v1 → v2: Jaka / Opravičilo moved from the presenter to that hour of the student's timetable
