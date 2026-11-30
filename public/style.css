@@ -96,7 +96,10 @@ td select.flag { min-width: 3.5em; width: 3.5em; }
 .timetable td.focus { outline: 3px solid var(--link); outline-offset: -3px; }
 .willing { box-shadow: inset 5px 0 0 var(--willing); }   /* pripravljen manjkati */
 label.inline { flex-direction: row !important; align-items: center; gap: 4px; }
-.controls input[type=checkbox] { min-width: 0; width: auto; }
+.controls input[type=checkbox], td input[type=checkbox], label input[type=checkbox] { min-width: 0; width: auto; }
+.nowrap { white-space: nowrap; }
+.center { text-align: center; }
+input.swatch { width: 3em; padding: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; font-family: system-ui, sans-serif; }
 .chip { padding: 2px 6px; border-radius: 3px; font-weight: 600; font-size: 13px; }
 button.mini { padding: 0 4px; margin-left: 2px; font-size: 12px; min-width: 0; }

@@ -7,7 +7,8 @@ ENV NODE_ENV=production \
     TZ=Europe/Ljubljana
 
 WORKDIR /app
-COPY package.json server.js eatt.js ./
+COPY package.json server.js ./
+COPY src ./src
 COPY db ./db
 COPY public ./public
 

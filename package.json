@@ -6,6 +6,6 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node server.js",
-    "db:reset": "rm -f data/predstavitve.db data/predstavitve.db-wal data/predstavitve.db-shm && echo 'Baza pobrisana — ob naslednjem npm start se ustvari znova (iz db/seed.sql, če obstaja, sicer prazna)'"
+    "db:reset": "rm -f data/predstavitve.db data/predstavitve.db-wal data/predstavitve.db-shm && echo 'Baza prve runde pobrisana — ob naslednjem npm start se ustvari znova (iz db/seed.sql, če obstaja, sicer prazna)'"
   }
 }

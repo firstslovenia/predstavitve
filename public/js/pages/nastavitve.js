@@ -1,0 +1,202 @@
+// Nastavitve: rounds, database file, limits, period times, classes, teachers, days, stanja
+import { checkbox, el, input, legend, toast } from '../dom.js';
+import { api, clearPref, enc, get, pref, roundHeaders, setPref } from '../api.js';
+import { loadMeta, meta, paintColor } from '../meta.js';
+
+// "G, E, R" / "1-4" / "A-D" → list of values (letters upper-cased)
+function parseSpec(spec, kind) {
+  const out = [];
+  for (const tok of String(spec).toUpperCase().split(/[\s,;]+/).filter(Boolean)) {
+    const m = tok.match(kind === 'num' ? /^(\d+)(?:-(\d+))?$/ : /^([A-ZČŠŽ])(?:-([A-ZČŠŽ]))?$/);
+    if (!m) throw new Error(`"${tok}" ni ${kind === 'num' ? 'številka ali razpon (npr. 1-4)' : 'črka ali razpon (npr. A-D)'}`);
+    if (!m[2]) { out.push(m[1]); continue; }
+    if (kind === 'num') for (let i = Number(m[1]); i <= Number(m[2]); i++) out.push(String(i));
+    else for (let i = m[1].charCodeAt(0); i <= m[2].charCodeAt(0); i++) out.push(String.fromCharCode(i));
+  }
+  return [...new Set(out)];
+}
+
+const delButton = (question, url, done) => el('button', { class: 'del', onclick: async () => { if (confirm(question)) { await api('DELETE', url); done(); } } }, '✕');
+
+export default async function pageNastavitve(root) {
+  const reload = async () => { await loadMeta(); pageNastavitve(root); };
+  const [rounds, classes] = await Promise.all([get('/api/rounds'), get('/api/classes')]);
+  const addForm = (label, onAdd) => {
+    const i = el('input');
+    return el('div', { class: 'controls' }, el('label', {}, label, i), el('button', { onclick: async () => { await onAdd(i.value); reload(); } }, 'Dodaj'));
+  };
+
+  // ---- rounds ----
+  const rName = el('input', { placeholder: 'npr. Marec 2027' }), rStudents = el('input', { type: 'checkbox' });
+  const roundsSection = [
+    el('h2', {}, 'Runde predstavitev'),
+    el('p', {}, 'Vsaka runda ima svoje oddelke, termine, predavatelje in dijake; med rundami preklapljaš zgoraj (Runda). ' +
+      'Nova runda prenese vse iz Nastavitev trenutne runde (omejitve, čase ur, oddelke, profesorje, dneve, stanja); termini, stanja oddelkov in predavatelji so prazni.'),
+    el('div', { class: 'controls' },
+      el('label', {}, 'Ime nove runde', rName),
+      el('label', { class: 'inline' }, rStudents, ' prenesi tudi dijake (brez urnikov)'),
+      el('button', { onclick: async () => {
+        const r = await api('POST', '/api/rounds', { name: rName.value, students: rStudents.checked });
+        setPref('round', r.id); toast(`Ustvarjena runda ${r.name}`); reload();
+      } }, 'Ustvari novo rundo')),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Runda', 'Ustvarjena', ''].map(h => el('th', {}, h)))),
+      el('tbody', {}, rounds.map(r => el('tr', { class: r.id === meta.round.id ? 'chosen' : '' },
+        el('td', {}, input(r.name, async v => { await api('PATCH', `/api/rounds/${r.id}`, { name: v }); reload(); }, { class: 'wide' })),
+        el('td', {}, new Date(r.created_at).toLocaleDateString('sl-SI')),
+        el('td', {}, r.id === meta.round.id ? el('small', { class: 'status' }, 'trenutna') : el('button', { onclick: () => { setPref('round', r.id); reload(); } }, 'Odpri'),
+          rounds.length > 1 && delButton(`Izbrišem rundo "${r.name}"? Njena baza se shrani v data/backups/.`, `/api/rounds/${r.id}`,
+            () => { if (r.id === meta.round.id) clearPref('round'); reload(); })))))),
+  ];
+
+  // ---- database file of this round ----
+  const dbFile = el('input', { type: 'file', accept: '.db,.sqlite,.sqlite3' });
+  const dbMsg = el('div', { class: 'report' }, sessionStorage.getItem('db.report') || '');
+  sessionStorage.removeItem('db.report');
+  const importDb = async () => {
+    const f = dbFile.files[0];
+    if (!f) { toast('Najprej izberi datoteko .db', true); return; }
+    if (!confirm(`Uvozim "${f.name}" v rundo "${meta.round.name}"? Vsi podatki te runde bodo zamenjani s podatki iz te datoteke.\nTrenutna baza runde se prej shrani v data/backups/.`)) return;
+    toast('Uvažam bazo …');
+    const send = confirmed => fetch('/api/db/import' + (confirmed ? '?confirm=1' : ''),
+      { method: 'POST', headers: { ...roundHeaders(), 'Content-Type': 'application/octet-stream' }, body: f });
+    let res = await send(false), data = await res.json().catch(() => ({}));
+    // a file from another round (or an older one) needs a second yes
+    if (res.status === 409 && data.confirm) {
+      if (!confirm(`${data.error}\n\nSi res prepričan, da želiš s to datoteko zamenjati vse podatke runde "${meta.round.name}"?`)) { toast('Uvoz preklican'); return; }
+      res = await send(true); data = await res.json().catch(() => ({}));
+    }
+    if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); dbMsg.textContent = '✗ ' + (data.error || `Napaka ${res.status}`); return; }
+    sessionStorage.setItem('db.report', `✓ Uvoženo: ${data.counts.class} oddelkov, ${data.counts.student} dijakov, ${data.counts.presenter} predavateljev, ${data.counts.teacher} profesorjev.\nPrejšnja baza je shranjena v ${data.backup}`);
+    toast('Baza uvožena'); reload();
+  };
+  const dbSection = [
+    el('h2', {}, `Baza podatkov — runda ${meta.round.name}`),
+    el('p', {}, 'Podatki trenutne runde so v eni datoteki. Prenesi kopijo za varnost ali uvozi prej shranjeno kopijo (zamenja samo to rundo).'),
+    el('div', { class: 'controls' },
+      el('a', { href: `/api/db/export?round=${meta.round.id}`, download: '' }, el('button', { type: 'button' }, 'Prenesi kopijo baze')),
+      el('label', {}, 'Uvozi bazo (.db)', dbFile),
+      el('button', { onclick: importDb }, 'Uvozi')),
+    dbMsg,
+  ];
+
+  // ---- limits and period times ----
+  const limit = (key, label, help) => el('label', { title: help }, label,
+    input(meta.settings[key], async v => { try { await api('PATCH', '/api/settings', { [key]: v }); } catch { /* toast shown */ } reload(); },
+      { type: 'number', min: key === 'max_alternatives' ? 0 : 1, class: 'num' }));
+  const periodRow = p => {
+    const t = meta.period_times.find(x => x.period === p) || { period: p, start_time: null, end_time: null };
+    const save = async (field, v) => {
+      const prev = t[field]; t[field] = v || null;
+      try { await api('PUT', `/api/period-times/${p}`, { start_time: t.start_time, end_time: t.end_time }); await loadMeta(); }
+      catch { t[field] = prev; reload(); }
+    };
+    return el('tr', {}, el('th', {}, `${p}. ura`),
+      el('td', {}, input(t.start_time, v => save('start_time', v), { type: 'time' })),
+      el('td', {}, input(t.end_time, v => save('end_time', v), { type: 'time' })));
+  };
+  const limitsSection = [
+    el('h2', {}, 'Omejitve'),
+    el('div', { class: 'controls' },
+      limit('max_periods', 'Največ ur na dan', 'Koliko ur prikažejo urniki (1–20)'),
+      limit('max_alternatives', 'Največ alternativ', 'Koliko alternativ poleg primarne opcije ima vsak oddelek (0–10)'),
+      limit('max_presenters', 'Največ predavateljev', 'Koliko predavateljev lahko ima ena predstavitev (1–20)')),
+    el('h2', {}, 'Časi ur'),
+    el('p', {}, 'Začetek in konec vsake ure. Po koncu ure izbranega termina se predstavitev pokaže na strani ', el('a', { href: '#minili' }, 'Minili termini'), '.'),
+    el('div', { class: 'controls' }, el('button', { onclick: async () => {
+      if (!confirm('Zamenjam čase ur s časi z v.sync.si?')) return;
+      toast(`Prebrani časi ${(await api('POST', '/api/period-times/import')).periods} ur`); reload();
+    } }, 'Preberi čase z v.sync.si')),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Ura', 'Začetek', 'Konec'].map(h => el('th', {}, h)))),
+      el('tbody', {}, Array.from({ length: meta.settings.max_periods + 1 }, (_, p) => periodRow(p)))),
+  ];
+
+  // ---- classes: generator, add, delete ----
+  const existing = new Set(classes.map(c => c.code)), checked = new Set();
+  const delBtn = el('button', { disabled: true, onclick: async () => {
+    if (!confirm(`Izbrišem ${checked.size} oddelkov (${[...checked].join(', ')}) z vsemi termini in predavatelji?`)) return;
+    for (const code of checked) await api('DELETE', `/api/classes/${enc(code)}`);
+    reload();
+  } }, 'Izbriši izbrane');
+  const toggle = (code, on) => {
+    on ? checked.add(code) : checked.delete(code);
+    delBtn.disabled = !checked.size; delBtn.textContent = checked.size ? `Izbriši izbrane (${checked.size})` : 'Izbriši izbrane';
+  };
+  const gSmer = el('input', { value: pref('gen.smer', 'G, E, R') }), gLet = el('input', { value: pref('gen.let', '1-4'), class: 'room' }),
+    gOdd = el('input', { value: pref('gen.odd', 'A-D'), class: 'room' }), gPreview = el('div', { class: 'report' });
+  let generated = [];
+  // existing classes green (skipped), new ones red (created)
+  const preview = () => {
+    try {
+      const sm = parseSpec(gSmer.value, 'letter'), le = parseSpec(gLet.value, 'num'), od = parseSpec(gOdd.value, 'letter');
+      generated = sm.flatMap(a => le.flatMap(b => od.map(c => a + b + c)));
+      const fresh = generated.filter(c => !existing.has(c)).length;
+      gPreview.replaceChildren(...(generated.length ? [
+        el('div', { class: 'chips' }, generated.map(c => el('span', { class: 'chip ' + (existing.has(c) ? 'c-green' : 'c-red'),
+          title: existing.has(c) ? 'Že obstaja — se preskoči' : 'Nov — bo ustvarjen' }, c))),
+        el('div', {}, `${generated.length} kombinacij — novih: ${fresh}, že obstaja: ${generated.length - fresh}`),
+        legend([['c-green', 'Že obstaja (se preskoči)'], ['c-red', 'Nov (bo ustvarjen)']]),
+      ] : []));
+    } catch (e) { generated = []; gPreview.textContent = '✗ ' + e.message; }
+  };
+  [gSmer, gLet, gOdd].forEach(i => i.addEventListener('input', preview));
+  preview();
+  const generate = async () => {
+    const fresh = generated.filter(c => !existing.has(c));
+    if (!fresh.length) { toast('Ni novih oddelkov', true); return; }
+    setPref('gen.smer', gSmer.value); setPref('gen.let', gLet.value); setPref('gen.odd', gOdd.value);
+    toast(`Dodanih ${(await api('POST', '/api/classes/bulk', { codes: fresh })).created.length} oddelkov`); reload();
+  };
+  const newCode = el('input', { placeholder: 'npr. G4A', class: 'room' });
+  const classesSection = [
+    el('h2', {}, `Oddelki (${classes.length})`),
+    el('p', {}, 'Generator ustvari vse kombinacije črka + številka + črka (npr. G, E, R × 1-4 × A-D → G1A … R4D). Obstoječi oddelki se preskočijo.'),
+    el('div', { class: 'controls' },
+      el('label', {}, 'Smeri (črke)', gSmer), el('label', {}, 'Letniki', gLet), el('label', {}, 'Oddelki (črke)', gOdd),
+      el('button', { onclick: generate }, 'Ustvari oddelke')),
+    gPreview,
+    el('div', { class: 'controls' }, el('label', {}, 'En oddelek', newCode),
+      el('button', { onclick: async () => { await api('POST', '/api/classes', { code: newCode.value }); reload(); } }, 'Dodaj'), delBtn),
+    el('table', {}, el('tbody', {}, classes.map(c => el('tr', {},
+      el('td', {}, checkbox(false, v => toggle(c.code, v))),
+      el('td', {}, input(c.code, async v => { await api('PATCH', `/api/classes/${enc(c.code)}`, { code: v }); reload(); }, { class: 'room' })),
+      el('td', {}, el('small', {}, c.presenters.length ? `${c.presenters.length} predav.` : '')),
+      el('td', {}, delButton(`Izbrišem oddelek ${c.code} z vsemi termini in predavatelji?`, `/api/classes/${enc(c.code)}`, reload)))))),
+  ];
+
+  // ---- teachers, days, stanja ----
+  const stanjeRow = s => {
+    const label = el('td', {}, s.label);
+    paintColor(label, s.color);
+    const patch = async body => { await api('PATCH', `/api/stanja/${enc(s.label)}`, body); await loadMeta(); };
+    return el('tr', {}, label,
+      el('td', { class: 'nowrap' },
+        el('input', { type: 'color', value: s.color || '#ffffff', class: 'swatch',
+          onchange: async e => { s.color = e.target.value; paintColor(label, s.color); await patch({ color: s.color }); } }),
+        el('button', { class: 'mini', title: 'Brez barve', onclick: async () => { await patch({ color: null }); reload(); } }, '✕')),
+      el('td', { class: 'center' }, checkbox(s.confirmed, v => patch({ confirmed: v }))),
+      el('td', { class: 'center' }, checkbox(s.done, v => patch({ done: v }))),
+      el('td', {}, delButton(`Izbrišem stanje "${s.label}"?`, `/api/stanja/${enc(s.label)}`, reload)));
+  };
+  const listsSection = [
+    el('h2', {}, `Profesorji (${meta.teachers.length})`),
+    addForm('Nov profesor', name => api('POST', '/api/teachers', { name })),
+    el('table', {}, el('tbody', {}, meta.teachers.map(t => el('tr', {},
+      el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide' })),
+      el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload)))))),
+    el('h2', {}, 'Dnevi predstavitev'),
+    addForm('Nov dan', label => api('POST', '/api/days', { label })),
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Dan'), el('th', {}, 'Vrstni red'), el('th'))),
+      el('tbody', {}, meta.days.map((d, i) => el('tr', {},
+        el('td', {}, input(d.label, async v => { await api('PATCH', `/api/days/${d.id}`, { label: v }); reload(); }, { class: 'wide' })),
+        el('td', {}, input(i, async v => { await api('PATCH', `/api/days/${d.id}`, { sort_order: v }); reload(); }, { class: 'num', type: 'number' })),
+        el('td', {}, delButton(`Izbrišem ${d.label}?`, `/api/days/${d.id}`, reload)))))),
+    el('h2', {}, 'Stanja'),
+    addForm('Novo stanje', label => api('POST', '/api/stanja', { label })),
+    el('p', {}, 'Barva pobarva celico Stanje na strani Termini. "Potrjeno" = izbrana opcija oddelka s tem stanjem je krepka. ' +
+      '"Opravljeno" = to stanje dobi oddelek z gumbom Opravljeno na strani Minili termini.'),
+    el('table', {}, el('thead', {}, el('tr', {}, ['Stanje', 'Barva', 'Potrjeno', 'Opravljeno', ''].map(h => el('th', {}, h)))),
+      el('tbody', {}, meta.stanja.map(stanjeRow))),
+  ];
+
+  root.replaceChildren(...roundsSection, ...dbSection, ...limitsSection, ...classesSection, ...listsSection);
+}

@@ -1,0 +1,139 @@
+// Students who present (Dijaki): class, razrednik and their own timetable — hours with subject, teacher,
+// parallel groups, Jaka, Opravičilo and "manjkam" (pripravljen manjkati)
+import { HttpError, bool, flag01, int, required, route, text, updateSql } from '../http.js';
+import { addMissingTeachers, one, q, teacherNames, tx } from '../store.js';
+import { addWilling, removeWilling } from '../presenters.js';
+import { classLessons } from '../vsync.js';
+
+route('GET', '/api/students', () =>
+  q(`SELECT s.*,
+       (SELECT count(*) FROM student_lesson l WHERE l.student_name = s.name AND (l.subject IS NOT NULL OR l.teacher IS NOT NULL)) AS n_lessons,
+       (SELECT count(*) FROM student_lesson l WHERE l.student_name = s.name AND l.alternatives IS NOT NULL AND l.teacher IS NULL AND l.manual = 0) AS n_unpicked,
+       (SELECT count(*) FROM presenter p WHERE p.student_name = s.name) AS n_presentations
+     FROM student s ORDER BY s.student_class IS NULL, s.student_class, s.name`));
+route('POST', '/api/students', (_, body) =>
+  one('INSERT INTO student(name, student_class, razrednik) VALUES ($1, $2, $3) RETURNING *',
+    [required('ime')(body.name), text(body.student_class), text(body.razrednik)]));
+route('PATCH', '/api/students/:name', ({ name }, body) => {
+  const row = one(...updateSql('student', body, { name: required('ime'), student_class: text, razrednik: text }, 'name = $1', [name]));
+  if (!row) throw new HttpError(404, 'Dijak ne obstaja');
+  return row;
+});
+route('DELETE', '/api/students/:name', ({ name }) => { q('DELETE FROM student WHERE name = $1', [name]); return { ok: true }; });
+
+// ---- timetable hours ----
+const parseAlts = r => ({ ...r, alternatives: r.alternatives ? JSON.parse(r.alternatives) : null });
+// An hour with parallel groups where none is picked yet lists every group (same subject twice is still two groups)
+const unpicked = alts => ({ subject: alts.map(a => a.subject).join(' / '), teacher: null });
+
+route('GET', '/api/students/:name/hours', ({ name }) =>
+  q(`SELECT day_id, period, subject, teacher, alternatives, manual, jaka, opravicilo, willing
+     FROM student_lesson WHERE student_name = $1`, [name]).map(parseAlts));
+
+// Change one hour. Body may hold any of:
+//   group: index of a parallel group | 'free' (in none of the groups: a free hour "/") | null (not picked) — for this hour only
+//   subject + teacher: set by hand (any teacher from the list); kept on the next v.sync.si import
+//   jaka (0 / 1 / null), opravicilo (bool), willing (bool: "manjkam" — puts the student on / takes them off the presentations then)
+route('PATCH', '/api/students/:name/hours/:day/:period', ({ name, day, period }, body) => tx(() => {
+  const key = [name, int(day), int(period)];
+  const where = 'student_name = $1 AND day_id = $2 AND period = $3';
+  const set = (sql, params = []) => q(`UPDATE student_lesson SET ${sql} WHERE ${where}`, [...key, ...params]);
+  q('INSERT INTO student_lesson(student_name, day_id, period) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', key);
+  const before = parseAlts(one(`SELECT * FROM student_lesson WHERE ${where}`, key));
+  let result = {};
+
+  if ('group' in body) {
+    const alts = before.alternatives;
+    if (!alts) throw new HttpError(400, 'Ta ura nima skupin');
+    const free = body.group === 'free', idx = free ? null : int(body.group);
+    if (idx !== null && !alts[idx]) throw new HttpError(400, 'Ni takšne skupine');
+    const r = free ? { subject: '/', teacher: null } : idx === null ? unpicked(alts) : alts[idx];
+    set('subject = $4, teacher = $5, manual = $6', [r.subject, r.teacher, free || idx !== null ? 1 : 0]);
+  }
+  if ('subject' in body || 'teacher' in body) {
+    set('subject = $4, teacher = $5, manual = 1', ['subject' in body ? text(body.subject) : before.subject, 'teacher' in body ? text(body.teacher) : before.teacher]);
+  }
+  if ('jaka' in body) set('jaka = $4', [flag01(body.jaka)]);
+  if ('opravicilo' in body) set('opravicilo = $4', [bool(body.opravicilo) ? 1 : null]);
+  if ('willing' in body) {
+    const willing = bool(body.willing);
+    set('willing = $4', [willing ? 1 : 0]);
+    if (willing && !before.willing) result = addWilling({ student: name, day: key[1], period: key[2] });
+    if (!willing && before.willing) result = { removed: removeWilling(...key) };
+  }
+  // drop a row that holds nothing (a hand-cleared hour of an imported timetable stays: it means "free")
+  q(`DELETE FROM student_lesson WHERE ${where}
+     AND subject IS NULL AND teacher IS NULL AND alternatives IS NULL AND jaka IS NULL AND opravicilo IS NULL AND willing = 0
+     AND (manual = 0 OR (SELECT imported_at FROM student WHERE name = $1) IS NULL)`, key);
+  return { ok: true, ...result };
+}));
+
+// Opravičilo = 1 in the hours of all this student's presentations
+route('POST', '/api/students/:name/excuse-presentations', ({ name }) => ({
+  hours: q(`INSERT INTO student_lesson(student_name, day_id, period, opravicilo)
+    SELECT p.student_name, v.day_id, v.period, 1 FROM presenter p JOIN v_class_slot v ON v.code = p.class_code
+    WHERE p.student_name = $1 AND v.day_id IS NOT NULL AND v.period IS NOT NULL
+    ON CONFLICT(student_name, day_id, period) DO UPDATE SET opravicilo = 1 RETURNING period`, [name]).length,
+}));
+
+// Jaka / Opravičilo / manjkam are the student's own — kept when the lessons are replaced (import, copy)
+const saveFlags = name => q(`SELECT day_id, period, jaka, opravicilo, willing FROM student_lesson
+  WHERE student_name = $1 AND (jaka IS NOT NULL OR opravicilo IS NOT NULL OR willing = 1)`, [name]);
+function restoreFlags(name, flags) {
+  for (const f of flags) q(`INSERT INTO student_lesson(student_name, day_id, period, jaka, opravicilo, willing) VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (student_name, day_id, period) DO UPDATE SET jaka = $4, opravicilo = $5, willing = $6`,
+    [name, f.day_id, f.period, f.jaka, f.opravicilo, f.willing]);
+}
+
+// Replace the timetable with a copy of another student's (same class = same timetable)
+route('POST', '/api/students/:name/copy-hours', ({ name }, body) => {
+  const from = required('dijak')(body.from);
+  tx(() => {
+    const flags = saveFlags(name);
+    q('DELETE FROM student_lesson WHERE student_name = $1', [name]);
+    q(`INSERT INTO student_lesson(student_name, day_id, period, subject, teacher, alternatives, manual)
+       SELECT $1, day_id, period, subject, teacher, alternatives, manual FROM student_lesson
+       WHERE student_name = $2 AND (subject IS NOT NULL OR teacher IS NOT NULL OR alternatives IS NOT NULL)`, [name, from]);
+    restoreFlags(name, flags);
+  });
+  return { ok: true };
+});
+
+// ---- timetable import from v.sync.si ----
+// The class's lessons on our days replace the imported hours; hours set by hand and the flags stay.
+async function importStudent(name) {
+  const st = one('SELECT * FROM student WHERE name = $1', [name]);
+  if (!st) throw new HttpError(404, 'Dijak ne obstaja');
+  if (!st.student_class) throw new HttpError(400, `Dijak ${name} nima vpisanega oddelka`);
+  const days = q('SELECT id, label FROM day');
+  let result;
+  try { result = await classLessons(st.student_class, days, teacherNames()); } catch (e) { throw new HttpError(502, e.message); }
+  return tx(() => {
+    const addedTeachers = addMissingTeachers(result.lessons.flatMap(l => l.options));
+    const importedDays = days.filter(d => !result.unknownDays.includes(d.label)).map(d => d.id);
+    const flags = saveFlags(name);
+    const manual = q('SELECT day_id, period, subject, teacher FROM student_lesson WHERE student_name = $1 AND manual = 1', [name]);
+    q('DELETE FROM student_lesson WHERE student_name = $1 AND day_id IN (SELECT value FROM json_each($2))', [name, JSON.stringify(importedDays)]);
+    for (const l of result.lessons) {
+      const alts = l.options.length > 1 ? l.options.map(o => ({ subject: o.subject, teacher: o.teacher, room: o.room })) : null;
+      const r = alts ? unpicked(alts) : l.options[0];
+      q('INSERT INTO student_lesson(student_name, day_id, period, subject, teacher, alternatives) VALUES ($1, $2, $3, $4, $5, $6)',
+        [name, l.day_id, l.period, r.subject, r.teacher, alts && JSON.stringify(alts)]);
+    }
+    for (const m of manual) q(`INSERT INTO student_lesson(student_name, day_id, period, subject, teacher, manual) VALUES ($1, $2, $3, $4, $5, 1)
+      ON CONFLICT (student_name, day_id, period) DO UPDATE SET subject = $4, teacher = $5, manual = 1`, [name, m.day_id, m.period, m.subject, m.teacher]);
+    restoreFlags(name, flags);
+    q("UPDATE student SET imported_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE name = $1", [name]);
+    const ambiguous = one('SELECT count(*) AS n FROM student_lesson WHERE student_name = $1 AND alternatives IS NOT NULL AND teacher IS NULL AND manual = 0', [name]).n;
+    return { name, lessons: result.lessons.length, days: new Set(result.lessons.map(l => l.day_id)).size, ambiguous,
+      addedTeachers, unknownDays: result.unknownDays };
+  });
+}
+route('POST', '/api/students/:name/import', ({ name }) => importStudent(name));
+route('POST', '/api/students/import', async () => {
+  const results = [];
+  for (const { name } of q('SELECT name FROM student WHERE student_class IS NOT NULL ORDER BY name')) {
+    try { results.push(await importStudent(name)); } catch (e) { results.push({ name, error: e.message }); }
+  }
+  return results;
+});

@@ -1,0 +1,40 @@
+// Queries on the current round's database, and the round's settings (Nastavitve → Omejitve)
+import { currentDb } from './rounds.js';
+
+// q(sql, params) → rows. Queries use $1, $2 … placeholders (SQLite's ?1, ?2 …); booleans are stored as 1 / 0.
+const toSqlite = v => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
+export function q(sql, params = []) {
+  return currentDb().prepare(sql.replace(/\$(\d+)/g, '?$1')).all(...params.map(toSqlite)).map(r => ({ ...r }));
+}
+export const one = (sql, params) => q(sql, params)[0];
+
+// Run fn inside a transaction (fn must be synchronous)
+export function tx(fn) {
+  const conn = currentDb();
+  conn.exec('BEGIN');
+  try { const r = fn(); conn.exec('COMMIT'); return r; }
+  catch (e) { conn.exec('ROLLBACK'); throw e; }
+}
+
+export const SETTINGS = {
+  max_periods:      { label: 'Največ ur na dan', min: 1, max: 20 },
+  max_alternatives: { label: 'Največ alternativ', min: 0, max: 10 },
+  max_presenters:   { label: 'Največ predavateljev', min: 1, max: 20 },
+};
+export function settings() {
+  const out = {};
+  for (const r of q('SELECT key, value FROM setting')) if (r.key in SETTINGS) out[r.key] = Number(r.value);
+  return out;
+}
+
+// Teachers from v.sync.si missing from our list are added under the API's short name (renamed later in Nastavitve).
+// Fills option.teacher; returns the names that were added.
+export function addMissingTeachers(options) {
+  const added = [];
+  for (const o of options) if (!o.teacher && /[a-zA-Z]/.test(o.apiTeacher)) {
+    if (q('INSERT INTO teacher(name) VALUES ($1) ON CONFLICT DO NOTHING RETURNING name', [o.apiTeacher]).length) added.push(o.apiTeacher);
+    o.teacher = o.apiTeacher;
+  }
+  return added;
+}
+export const teacherNames = () => q('SELECT name FROM teacher ORDER BY name').map(r => r.name);

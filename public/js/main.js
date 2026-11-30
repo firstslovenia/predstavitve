@@ -1,0 +1,39 @@
+// Predstavitve po razredih — vanilla JS frontend (ES modules, no framework, no build step)
+import { el } from './dom.js';
+import { pref, setPref } from './api.js';
+import { loadMeta } from './meta.js';
+import pageTermini from './pages/termini.js';
+import pageMinili from './pages/minili.js';
+import pagePredstavitve from './pages/predstavitve.js';
+import { pageDijak, pageManjkajoca, pageOpravicevanje, pageProfesor, pageUrnik } from './pages/reports.js';
+import pageDijaki from './pages/dijaki.js';
+import pageNastavitve from './pages/nastavitve.js';
+
+// #hash → page (the nav in index.html links to these)
+const pages = {
+  termini: pageTermini, minili: pageMinili, predstavitve: pagePredstavitve, urnik: pageUrnik, dijak: pageDijak,
+  opravicevanje: pageOpravicevanje, profesor: pageProfesor, manjkajoca: pageManjkajoca, dijaki: pageDijaki, nastavitve: pageNastavitve,
+};
+const app = document.getElementById('app');
+
+async function route() {
+  const name = pages[location.hash.slice(1)] ? location.hash.slice(1) : 'termini';
+  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + name));
+  // every navigation renders into a fresh container, so a slow page can't overwrite a newer one
+  const root = el('div', {}, 'Nalagam…');
+  app.replaceChildren(root);
+  try { await pages[name](root); } catch (e) { root.replaceChildren(el('p', {}, 'Napaka: ' + e.message)); }
+}
+const refresh = async () => { await loadMeta(); route(); };
+
+// Tema: Samodejno (system) / Svetla / Temna — applied before the first paint by index.html
+const theme = document.getElementById('theme');
+theme.value = pref('theme', '');
+theme.addEventListener('change', () => {
+  setPref('theme', theme.value);
+  if (theme.value) document.documentElement.dataset.theme = theme.value;
+  else delete document.documentElement.dataset.theme;
+});
+document.getElementById('round').addEventListener('change', e => { setPref('round', e.target.value); refresh(); });
+window.addEventListener('hashchange', refresh);
+refresh().catch(e => (app.textContent = 'Ne morem doseči strežnika: ' + e.message));

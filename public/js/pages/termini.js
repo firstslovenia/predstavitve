@@ -1,0 +1,83 @@
+// Termini — sheet "Profesorji(editstanje)": every class's options (day, hour, room, subject, teacher), chosen option, stanje
+import { el, input, legend, select, teacherInput, toast, txt } from '../dom.js';
+import { api, enc, get } from '../api.js';
+import { loadMeta, meta, optionLabels, optionName, paintColor, stanjeInfo, stanjeLabels, willingToast } from '../meta.js';
+
+export default async function pageTermini(root) {
+  const classes = await get('/api/classes');
+  const dayOpts = [['', ''], ...meta.days.map(d => [d.id, d.label])];
+  const groupHead = Array.from({ length: meta.settings.max_alternatives + 1 }, (_, n) => optionName(n));
+
+  const row = c => {
+    const url = `/api/classes/${enc(c.code)}`;
+    const stanjeTd = el('td'), optTd = el('td'), optCells = [], inputs = [];
+    // Stanje cell in its colour; Izbrana opcija primarna / alternativa / rabimo najdit; chosen option green (bold when potrjeno)
+    const paint = () => {
+      const st = stanjeInfo(c.stanje);
+      optCells.forEach((cells, n) => cells.forEach(td => {
+        const on = txt(c.chosen_option) === String(n);
+        td.classList.toggle('chosen', on);
+        td.classList.toggle('confirmed', on && !!st?.confirmed);
+      }));
+      paintColor(stanjeTd, st?.color);
+      optTd.className = c.chosen_option === null ? 'opt-none' : c.chosen_option === 0 ? 'opt-primary' : 'opt-alt';
+    };
+    // day + hour set → room, subject and teacher from the class's timetable on v.sync.si
+    const fill = async n => {
+      toast(`${c.code}: berem urnik z v.sync.si …`);
+      let r;
+      try { r = await api('POST', `${url}/options/${n}/fill`); } catch { return; }
+      Object.assign(c.options[n], r);
+      for (const f of ['room', 'subject', 'teacher']) inputs[n][f].value = txt(r[f]);
+      toast(`${c.code}: ` + (r.free ? 'oddelek ima to uro prosto' : `${r.subject}${r.room ? ' v ' + r.room : ''}${r.teacher ? ', ' + r.teacher : ''}`) +
+        (r.groups ? ` — ${r.groups} skupine, učitelja vpiši sam` : '') +
+        (r.addedTeachers.length ? ` — dodani profesorji: ${r.addedTeachers.join(', ')}` : ''));
+      if (r.addedTeachers.length) loadMeta();
+    };
+    const save = async (n, field, value) => {
+      const o = c.options[n];
+      o[field] = value;
+      const r = await api('PUT', `${url}/options/${n}`, { day_id: o.day_id, period: o.period, room: o.room, subject: o.subject, teacher: o.teacher });
+      willingToast(c.code, r.willing);
+      Object.assign(o, r);
+      if ((field === 'day_id' || field === 'period') && o.day_id !== null && o.period !== null) fill(n);
+    };
+
+    stanjeTd.append(select(['', ...stanjeLabels()], c.stanje, async v => { await api('PATCH', url, { stanje: v }); c.stanje = v || null; paint(); }));
+    optTd.append(select(optionLabels(), c.chosen_option, async v => {
+      willingToast(c.code, (await api('PATCH', url, { chosen_option: v })).willing);
+      c.chosen_option = v === '' ? null : Number(v); paint();
+    }));
+    const tr = el('tr', {}, el('th', {}, c.code), stanjeTd, optTd);
+    c.options.forEach((o, n) => {
+      const f = inputs[n] = {
+        room: input(o.room, v => save(n, 'room', v), { class: 'room' }),
+        subject: input(o.subject, v => save(n, 'subject', v), { class: 'subj' }),
+        teacher: teacherInput(o.teacher, v => save(n, 'teacher', v)),
+      };
+      const cells = [
+        el('td', {}, select(dayOpts, o.day_id, v => save(n, 'day_id', v))),
+        el('td', { class: 'nowrap' }, input(o.period, v => save(n, 'period', v), { class: 'num', type: 'number', min: 0, max: meta.settings.max_periods }),
+          el('button', { class: 'mini', title: 'Učilnico, predmet in učitelja preberi iz urnika oddelka na v.sync.si',
+            onclick: () => (o.day_id && o.period !== null && o.period !== undefined ? fill(n) : toast('Najprej izberi dan in uro')) }, '↻')),
+        el('td', {}, f.room), el('td', {}, f.subject), el('td', {}, f.teacher),
+      ];
+      optCells.push(cells); tr.append(...cells);
+    });
+    paint();
+    return tr;
+  };
+
+  root.replaceChildren(
+    el('h2', {}, 'Termini po oddelkih'),
+    el('p', {}, 'Oddelke dodajaš in brišeš v ', el('a', { href: '#nastavitve' }, 'Nastavitvah'), '; tam nastaviš tudi število alternativ, ure in barve stanj. ' +
+      'Ko izbereš dan in uro, se učilnica, predmet in učitelj izpolnijo iz urnika oddelka na v.sync.si (↻ jih prebere znova).'),
+    el('table', {},
+      el('thead', {},
+        el('tr', {}, el('th', { rowspan: 2 }, 'Oddelek'), el('th', { rowspan: 2 }, 'Stanje'), el('th', { rowspan: 2 }, 'Izbrana opcija'),
+          groupHead.map(h => el('th', { colspan: 5 }, h))),
+        el('tr', {}, groupHead.map(() => ['Dan', 'Ura', 'Učilnica', 'Predmet to uro', 'Učitelj'].map(h => el('th', {}, h))))),
+      el('tbody', {}, classes.map(row))),
+    legend([['chosen', 'Izbrana opcija (ta termin velja)'], ['chosen confirmed', 'Izbrana opcija, stanje je potrjeno (krepko)'],
+      ['opt-primary', 'Izbrana: primarna opcija'], ['opt-alt', 'Izbrana: alternativa'], ['opt-none', 'Rabimo najdit alternativo']]));
+}
