@@ -42,3 +42,59 @@ export async function keepFocus(fn) {
   await fn();
   if (key) document.querySelector(`[data-key="${CSS.escape(key)}"]`)?.focus();
 }
+
+// A table whose rows can be hidden from view, e.g. to copy it without some rows. Only the page changes (nothing is saved):
+// the rows come back with "Prikaži skrite vrstice", a reload or a new render. The ✕ column is never copied.
+// rows: <tr> elements; empty: the <tr> shown when there are no rows. Returns [toolbar, table].
+export function hideableTable(headers, rows, empty) {
+  const tbody = el('tbody');
+  const restore = el('button', { type: 'button', disabled: true, onclick: () => { tbody.replaceChildren(...rows); update(); } });
+  const update = () => {
+    const n = rows.length - tbody.children.length;
+    restore.disabled = !n;
+    restore.textContent = n ? `Prikaži skrite vrstice (${n})` : 'Prikaži skrite vrstice';
+  };
+  for (const tr of rows)
+    tr.append(el('td', { class: 'hide-cell' },
+      el('button', { type: 'button', class: 'del', title: 'Skrij vrstico (samo v pogledu, za kopiranje)', onclick: () => { tr.remove(); update(); } }, '✕')));
+  tbody.replaceChildren(...(rows.length ? rows : [empty]));
+  const table = el('table', { class: 'hideable' },
+    el('thead', {}, el('tr', {}, headers.map(h => el('th', {}, h)), rows.length > 0 && el('th', { class: 'hide-cell', title: 'Skrij vrstico' }, ''))),
+    tbody);
+  update();
+  const toolbar = rows.length > 0 && el('div', { class: 'table-tools' },
+    el('button', { type: 'button', title: 'Kopira vidne vrstice tabele (brez stolpca ✕)', onclick: () => copyTable(table) }, 'Kopiraj tabelo'),
+    restore,
+    el('small', {}, '✕ skrije vrstico samo v pogledu (za kopiranje), v bazi se nič ne spremeni.'));
+  return toolbar ? [toolbar, table] : [table];
+}
+
+// Copy a whole table the way the browser copies a selection (with its formatting)
+function copyTable(table) {
+  const sel = getSelection(), range = document.createRange();
+  range.selectNodeContents(table);
+  sel.removeAllRanges(); sel.addRange(range);
+  const ok = document.execCommand('copy');
+  sel.removeAllRanges();
+  toast(ok ? 'Tabela je kopirana.' : 'Kopiranje ni uspelo — označi tabelo in pritisni Ctrl+C.', !ok);
+}
+
+// While copying a hideable table: take the ✕ column out, so it isn't pasted (not even as an empty column), and put each
+// period's time on the same line as its number, so a pasted row stays one row
+document.addEventListener('copy', () => {
+  const sel = getSelection();
+  if (!sel.rangeCount) return;
+  const range = sel.getRangeAt(0);
+  const tables = [...document.querySelectorAll('table.hideable')].filter(t => range.intersectsNode(t));
+  if (!tables.length) return;
+  const cells = tables.flatMap(t => [...t.querySelectorAll('.hide-cell')]).filter(c => range.intersectsNode(c));
+  const back = cells.map(c => [c, c.parentNode, c.nextSibling]);
+  cells.forEach(c => c.remove());
+  const spaces = tables.flatMap(t => [...t.querySelectorAll('small.time')]).map(s => { const sp = document.createTextNode(' '); s.before(sp); return sp; });
+  tables.forEach(t => t.classList.add('copying'));
+  setTimeout(() => {
+    back.forEach(([c, parent, next]) => parent.insertBefore(c, next));
+    spaces.forEach(sp => sp.remove());
+    tables.forEach(t => t.classList.remove('copying'));
+  });
+});

@@ -70,6 +70,11 @@ public/js/pages/*.js   one module per page
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
 | Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting`, `period_time`, `class`, `teacher`, `day`, `stanje` |
 
+**Opravičevanje** and **Urnik profesorja**: ✕ at the end of a row hides it from view only, to copy the table without
+some rows (nothing is saved; the rows come back with **Prikaži skrite vrstice**, a reload or another choice above).
+**Kopiraj tabelo** copies the visible rows. The ✕ column is never copied (also with a normal selection + Ctrl+C), and the
+period's time is copied on the same line as its number, so each row stays one row when pasted.
+
 ## Rounds (runde)
 
 Each round (e.g. December 2026, Marec 2027) is its own database. The header's **Runda** picks it (kept per browser) and
