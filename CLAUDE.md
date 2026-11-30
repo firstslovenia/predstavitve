@@ -30,6 +30,7 @@ src/http.js          route(), dispatch(), HttpError, input converters (text, int
 src/store.js         q() / one() / tx() on the current round's database, settings
 src/presenters.js    adding presenters, "manjkam" (willing students)
 src/vsync.js         v.sync.si timetables (easistent-tt API)
+src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
 src/routes/*.js      setup (meta, rounds, Nastavitve), classes, students, reports
 db/schema.sql        tables + views (v_class_slot, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
 public/js/main.js    hash router, round switcher, theme

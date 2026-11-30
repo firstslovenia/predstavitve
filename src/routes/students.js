@@ -4,20 +4,54 @@ import { HttpError, bool, flag01, int, required, route, text, updateSql } from '
 import { addMissingTeachers, one, q, teacherNames, tx } from '../store.js';
 import { addWilling, removeWilling } from '../presenters.js';
 import { classLessons } from '../vsync.js';
+import { applyRazredniki, classKey, detectRazredniki, localRazredniki, rurInTimetables } from '../razredniki.js';
 
-route('GET', '/api/students', () =>
-  q(`SELECT s.*,
+// razrednik_rur: who teaches RUR in the imported timetables of the student's class — a hint on Dijaki when it differs
+route('GET', '/api/students', () => {
+  const rur = rurInTimetables();
+  return q(`SELECT s.*,
        (SELECT count(*) FROM student_lesson l WHERE l.student_name = s.name AND (l.subject IS NOT NULL OR l.teacher IS NOT NULL)) AS n_lessons,
        (SELECT count(*) FROM student_lesson l WHERE l.student_name = s.name AND l.alternatives IS NOT NULL AND l.teacher IS NULL AND l.manual = 0) AS n_unpicked,
        (SELECT count(*) FROM presenter p WHERE p.student_name = s.name) AS n_presentations
-     FROM student s ORDER BY s.student_class IS NULL, s.student_class, s.name`));
-route('POST', '/api/students', (_, body) =>
-  one('INSERT INTO student(name, student_class, razrednik) VALUES ($1, $2, $3) RETURNING *',
-    [required('ime')(body.name), text(body.student_class), text(body.razrednik)]));
-route('PATCH', '/api/students/:name', ({ name }, body) => {
+     FROM student s ORDER BY s.student_class IS NULL, s.student_class, s.name`)
+    .map(s => ({ ...s, razrednik_rur: rur.get(classKey(s.student_class)) ?? null }));
+});
+
+// The razredniki known for these classes: from our own data when it knows them all (no waiting on v.sync.si),
+// else from v.sync.si too. local = localRazredniki() taken earlier (before a change), if given.
+async function razredniki(classes, local = localRazredniki()) {
+  if (classes.every(c => local.has(classKey(c)))) return local;
+  return (await detectRazredniki()).found;
+}
+const studentRow = name => one('SELECT * FROM student WHERE name = $1', [name]);
+
+// A new student with a class and no razrednik gets the class's razrednik
+route('POST', '/api/students', async (_, body) => {
+  const row = one('INSERT INTO student(name, student_class, razrednik) VALUES ($1, $2, $3) RETURNING *',
+    [required('ime')(body.name), text(body.student_class), text(body.razrednik)]);
+  if (!row.student_class || row.razrednik) return row;
+  const found = await razredniki([row.student_class]);
+  tx(() => applyRazredniki(found, { names: [row.name] }));
+  return studentRow(row.name);
+});
+// A new class brings its razrednik when the student had none, or had the old class's razrednik (it belongs to the class)
+route('PATCH', '/api/students/:name', async ({ name }, body) => {
+  const before = studentRow(name);
+  if (!before) throw new HttpError(404, 'Dijak ne obstaja');
+  const local = localRazredniki();
   const row = one(...updateSql('student', body, { name: required('ime'), student_class: text, razrednik: text }, 'name = $1', [name]));
-  if (!row) throw new HttpError(404, 'Dijak ne obstaja');
-  return row;
+  if (!('student_class' in body) || 'razrednik' in body || !row.student_class || classKey(row.student_class) === classKey(before.student_class)) return row;
+  const found = await razredniki([row.student_class], local);
+  const old = found.get(classKey(before.student_class));
+  if (!found.has(classKey(row.student_class)) || (row.razrednik && row.razrednik !== old?.teacher)) return row;
+  tx(() => applyRazredniki(found, { names: [row.name], overwrite: true }));
+  return studentRow(row.name);
+});
+
+// Detect the razredniki of all students: fills the empty ones (overwrite = also replace different ones)
+route('POST', '/api/students/razredniki', async (_, body) => {
+  const { found, error } = await detectRazredniki();
+  return { ...tx(() => applyRazredniki(found, { overwrite: bool(body.overwrite) })), error };
 });
 route('DELETE', '/api/students/:name', ({ name }) => { q('DELETE FROM student WHERE name = $1', [name]); return { ok: true }; });
 
@@ -129,11 +163,20 @@ async function importStudent(name) {
       addedTeachers, unknownDays: result.unknownDays };
   });
 }
-route('POST', '/api/students/:name/import', ({ name }) => importStudent(name));
+// After an import a student without a razrednik gets the detected one
+route('POST', '/api/students/:name/import', async ({ name }) => {
+  const result = await importStudent(name);
+  const { found } = await detectRazredniki();
+  const filled = tx(() => applyRazredniki(found, { names: [name] })).filled[0];
+  return filled ? { ...result, razrednik: filled.razrednik } : result;
+});
 route('POST', '/api/students/import', async () => {
   const results = [];
   for (const { name } of q('SELECT name FROM student WHERE student_class IS NOT NULL ORDER BY name')) {
     try { results.push(await importStudent(name)); } catch (e) { results.push({ name, error: e.message }); }
   }
+  const { found } = await detectRazredniki();
+  const filled = tx(() => applyRazredniki(found)).filled;
+  for (const r of results) { const f = filled.find(x => x.name === r.name); if (f) r.razrednik = f.razrednik; }
   return results;
 });

@@ -137,3 +137,37 @@ export async function classHourSlots(days, ourTeachers) {
 }
 
 export const sameClass = (a, b) => norm(a) === norm(b);
+
+/**
+ * Razredniki from v.sync.si: for every class, the teacher who holds its razredna ura (RUR) most often in the current
+ * week, the weeks around it and the weeks of our days (a substitute in one week is outvoted; cancelled RUR don't count).
+ * Returns [{ className, apiTeacher, teacher }] — teacher = our name for them (first initial + surname) or null.
+ */
+export async function rurTeachers(days, ourTeachers) {
+  const cur = await fetchWeek(null);
+  const weeks = new Set([cur.currentWeek, cur.currentWeek - 1, cur.currentWeek + 1]);
+  try { for (const { week } of Object.values((await resolveDays(days)).map)) weeks.add(week); } catch { /* the current weeks are enough */ }
+  const votes = new Map();   // classKey → Map(teacherKey → n)
+  const classes = new Map(), teachers = new Map();
+  for (const w of weeks) {
+    let data;
+    try { data = w === cur.currentWeek ? cur : await fetchWeek(w); } catch { continue; }   // a week outside the school year
+    for (const c of data.classes) classes.set(c.key, c);
+    for (const t of data.teachers) teachers.set(t.key, t);
+    for (const e of data.week.events) {
+      if (!e.teacherKey || e.flags?.includes('CANCELED') || !isClassHour(e)) continue;
+      if (!votes.has(e.classKey)) votes.set(e.classKey, new Map());
+      const v = votes.get(e.classKey);
+      v.set(e.teacherKey, (v.get(e.teacherKey) || 0) + 1);
+    }
+  }
+  const out = [];
+  for (const [classKey, v] of votes) {
+    const cls = classes.get(classKey);
+    if (!cls) continue;
+    const teacherKey = [...v].sort((a, b) => b[1] - a[1])[0][0];
+    const t = teachers.get(teacherKey);
+    out.push({ className: cls.display, apiTeacher: t ? t.short : teacherKey, teacher: t ? matchTeacher(t, ourTeachers) : null });
+  }
+  return out;
+}

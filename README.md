@@ -47,6 +47,7 @@ src/http.js            routes, JSON / file responses, input converters, error me
 src/store.js           q() / tx() on the current round's database, settings
 src/presenters.js      adding presenters, "manjkam" (put willing students on the presentations of their hour)
 src/vsync.js           v.sync.si timetables (easistent-tt API), day labels → dates, teacher matching
+src/razredniki.js      razredniki detected from RUR (v.sync.si, imported timetables) and classmates
 src/routes/*.js        API: setup (meta, rounds, database, Nastavitve), classes, students, reports
 db/schema.sql          tables + views (the spreadsheet's formula sheets)
 public/js/main.js      router, round switcher, theme
@@ -104,6 +105,15 @@ Every hour holds subject, teacher, **J** (Jaka: 1 = verjetno lahko, 0 = profesor
   like `SREDA 2. 12.` become dates in the right school week; substitutions count, cancelled lessons are free. Teachers are
   matched by first initial + surname; unknown ones are added under their short name (rename them in Nastavitve).
   After an import an empty hour is free (`/`).
+- **Razrednik** is detected automatically: the teacher who holds the class's razredna ura (RUR) on v.sync.si (most often
+  over the current week, the weeks around it and the weeks of our days, so a substitute is outvoted; cancelled RUR don't
+  count). Adding a student with an empty Razrednik, changing their Oddelek and importing a timetable fill it — adding and
+  changing the class use our own data first (classmates' razrednik when they all agree, then RUR in imported timetables)
+  and ask v.sync.si only for an unknown class. A new class replaces the razrednik only when it was empty or the old
+  class's razrednik. **Zaznaj razrednike** (`POST /api/students/razredniki`, `{ overwrite }`) fills every empty one,
+  lists those that differ and offers to replace them; a razrednik typed by hand is otherwise never changed. A teacher
+  missing from Profesorji is added under the API's short name. Under the Razrednik field, *RUR v urniku: X* shows who
+  teaches RUR in the class's imported timetable when that is someone else (could be a substitute) — **uporabi** takes it.
 - **Parallel groups** are peach until chosen — per hour: a group, `nič — prosto` (in none: a free hour, no excuse needed)
   or `— izberi skupino —` (not chosen; listed as `A / B` with no teacher). Any subject / teacher can be typed instead.
   Hours set by hand are kept on the next import; J, opr. and manjkam are kept on import and copy.

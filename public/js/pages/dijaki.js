@@ -8,8 +8,22 @@ import { loadMeta, meta, periodCell, periods } from '../meta.js';
 function importReport(results) {
   sessionStorage.setItem('dijaki.report', [].concat(results).map(r => r.error ? `✗ ${r.name}: ${r.error}` :
     `✓ ${r.name}: ${r.lessons} ur v ${r.days} dneh` + (r.ambiguous ? ` — ${r.ambiguous} ur čaka na izbiro skupine` : '') +
+    (r.razrednik ? ` — razrednik: ${r.razrednik}` : '') +
     (r.addedTeachers.length ? ` — dodani profesorji: ${r.addedTeachers.join(', ')}` : '') +
     (r.unknownDays.length ? ` — dnevi brez datuma: ${r.unknownDays.join(', ')}` : '')).join('\n'));
+}
+
+// What razrednik detection did
+function razrednikReport(r) {
+  const lines = [];
+  if (r.error) lines.push(`⚠ v.sync.si ni dosegljiv (${r.error}) — uporabljeni samo uvoženi urniki in sošolci`);
+  for (const f of r.filled) lines.push(`✓ ${f.name}: ${f.razrednik} (${f.source})`);
+  for (const c of r.changed) lines.push(`✓ ${c.name}: ${c.from} → ${c.razrednik}`);
+  for (const d of r.differs) lines.push(`≠ ${d.name}: vpisan ${d.razrednik}, zaznan ${d.detected} — pustil vpisanega`);
+  if (r.unknownClasses.length) lines.push(`? razrednika ni bilo mogoče zaznati za: ${r.unknownClasses.join(', ')}`);
+  if (r.addedTeachers.length) lines.push(`dodani profesorji: ${r.addedTeachers.join(', ')}`);
+  if (!lines.length) lines.push('✓ Vsi razredniki se ujemajo z zaznanimi');
+  sessionStorage.setItem('dijaki.report', lines.join('\n'));
 }
 
 // Cell colour: Opravičilo / Jaka (as on Predstavitve), a group not picked yet = peach
@@ -143,25 +157,49 @@ export default async function pageDijaki(root) {
     reload();
   };
 
+  async function detectRazredniki() {
+    toast('Iščem razredne ure na v.sync.si …');
+    let r;
+    try { r = await api('POST', '/api/students/razredniki', {}); } catch { return; }
+    if (r.differs.length && confirm(`${r.differs.length} dijakov ima vpisanega drugega razrednika, kot ga ima njihov oddelek na v.sync.si:\n\n` +
+      r.differs.map(d => `${d.name}: ${d.razrednik} → ${d.detected}`).join('\n') + '\n\nJih zamenjam z zaznanimi?')) {
+      const again = await api('POST', '/api/students/razredniki', { overwrite: true });
+      r = { ...again, filled: [...r.filled, ...again.filled], addedTeachers: [...r.addedTeachers, ...again.addedTeachers] };
+    }
+    razrednikReport(r);
+    reload();
+  }
+
+  // Razrednik, and who teaches RUR in the class's imported timetable when that is someone else (could be a substitute)
+  const razrednikCell = s => el('td', {}, teacherInput(s.razrednik, v => patchStudent(s, { razrednik: v })),
+    s.razrednik_rur && s.razrednik_rur !== s.razrednik
+      ? el('small', { class: 'status', title: 'Profesor, ki ima razredno uro (RUR) v uvoženem urniku oddelka — lahko je tudi nadomeščanje' },
+        `RUR v urniku: ${s.razrednik_rur} `,
+        el('button', { class: 'mini', title: 'Vpiši ga za razrednika', onclick: async () => { await patchStudent(s, { razrednik: s.razrednik_rur }); reload(); } }, 'uporabi'))
+      : null);
+
   const nName = el('input', { placeholder: 'Ime Priimek' }), nClass = el('input', { placeholder: 'npr. R3A', class: 'room' }),
-    nRaz = el('input', { list: 'teachers', placeholder: 'razrednik' });
+    nRaz = el('input', { list: 'teachers', placeholder: 'prazno = samodejno' });
   const editor = el('div');
   root.replaceChildren(
     el('h2', {}, `Dijaki, ki predstavljajo (${students.length})`),
-    el('div', { class: 'controls' }, el('button', { onclick: () => importing('/api/students/import', 'Uvažam urnike vseh dijakov …') }, 'Uvozi urnike vseh dijakov z v.sync.si')),
+    el('div', { class: 'controls' },
+      el('button', { onclick: () => importing('/api/students/import', 'Uvažam urnike vseh dijakov …') }, 'Uvozi urnike vseh dijakov z v.sync.si'),
+      el('button', { title: 'Razrednik oddelka = profesor, ki ima razredno uro (RUR) na v.sync.si. Vpiše ga dijakom brez razrednika; ročno vpisanih ne spreminja.',
+        onclick: detectRazredniki }, 'Zaznaj razrednike')),
     report,
     el('div', { class: 'controls' },
       el('label', {}, 'Ime Priimek', nName), el('label', {}, 'Oddelek', nClass), el('label', {}, 'Razrednik', nRaz),
       el('button', { onclick: async () => {
         await api('POST', '/api/students', { name: nName.value, student_class: nClass.value, razrednik: nRaz.value });
-        open(nName.value.trim());
+        open(nName.value.trim());   // an empty razrednik is detected from the class
       } }, 'Dodaj dijaka')),
     el('table', {},
       el('thead', {}, el('tr', {}, ['Ime Priimek', 'Oddelek', 'Razrednik', 'Urnik', 'v.sync.si', 'Predstavitev', ''].map(h => el('th', {}, h)))),
       el('tbody', {}, students.length ? students.map(s => el('tr', { class: s.name === selected ? 'chosen' : '' },
         el('td', {}, input(s.name, async v => { await patchStudent(s, { name: v }); if (selected === s.name) setPref('dijaki.sel', v.trim()); reload(); }, { class: 'wide' })),
-        el('td', {}, input(s.student_class, v => patchStudent(s, { student_class: v }), { class: 'room' })),
-        el('td', {}, teacherInput(s.razrednik, v => patchStudent(s, { razrednik: v }))),
+        el('td', {}, input(s.student_class, async v => { const r = await patchStudent(s, { student_class: v }); if (r.razrednik !== s.razrednik) reload(); }, { class: 'room' })),
+        razrednikCell(s),
         el('td', {}, el('button', { onclick: () => open(s.name) }, s.n_lessons ? `Uredi urnik (${s.n_lessons} ur)` : 'Vnesi urnik')),
         el('td', { class: s.n_unpicked ? 'c-peach' : '' },
           el('button', { disabled: !s.student_class, title: s.student_class ? '' : 'Najprej vpiši oddelek',
