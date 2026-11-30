@@ -1,7 +1,7 @@
 // Read-only pages: Urnik, Urnik dijaka, Opravičevanje, Urnik profesorja, Manjkajoča opravičila
 import { el, input, legend, select, txt } from '../dom.js';
 import { get, pref, qs, setPref } from '../api.js';
-import { CLASH_LEGEND, countClass, grid, meta, statusClass } from '../meta.js';
+import { CLASH_LEGEND, countClass, grid, meta, periodCell, statusClass } from '../meta.js';
 
 // Sheet "Urnik": which class presents when
 export async function pageUrnik(root) {
@@ -74,7 +74,8 @@ export async function pageOpravicevanje(root) {
             s.who === 'Profesor' ? 'Razrednik' : 'Profesor, ki uči dijaka to uro', 'Priority level', 'Oddelek predstavitve', 'Koliko dijakov predstavlja'].map(h => el('th', {}, h)))),
           el('tbody', {}, rows.length
             ? rows.map(r => el('tr', { class: color(r) },
-              [r.name, r.student_class, r.day_label, r.period, r.subject_at_hour, r.other_teacher, r.priority, r.class_code, r.n_presenters].map(v => el('td', {}, txt(v)))))
+              [r.name, r.student_class, r.day_label].map(v => el('td', {}, txt(v))), periodCell(r.period),
+              [r.subject_at_hour, r.other_teacher, r.priority, r.class_code, r.n_presenters].map(v => el('td', {}, txt(v)))))
             : el('tr', {}, el('td', { colspan: 9 }, s.teacher ? 'Ni dijakov za opravičevanje.' : 'Izberi profesorja.')))),
         legend([['c-rose', 'Priority 3 — dijak je edini predavatelj'], ['c-peach', 'Priority 2 — predstavljata dva'], ['', 'Priority 1 — predstavljajo trije ali več']]),
       ];
@@ -93,7 +94,8 @@ export async function pageProfesor(root) {
           el('thead', {}, el('tr', {}, ['Oddelek', 'Dan v tednu', 'Ura', 'Učilnica', 'Predmet', 'Stanje', 'Status'].map(h => el('th', {}, h)))),
           el('tbody', {}, rows.length
             ? rows.map(r => el('tr', { class: clash(r) ? 'clash' : '' },
-              [r.code, r.day_label, r.period, r.room, r.subject, r.stanje].map(v => el('td', {}, txt(v))), el('td', { class: statusClass(r.status) }, r.status)))
+              [r.code, r.day_label].map(v => el('td', {}, txt(v))), periodCell(r.period),
+              [r.room, r.subject, r.stanje].map(v => el('td', {}, txt(v))), el('td', { class: statusClass(r.status) }, r.status)))
             : el('tr', {}, el('td', { colspan: 7 }, s.teacher ? 'Ta profesor nima predstavitev.' : 'Izberi profesorja.')))),
         legend([['clash', 'Profesor ima ob isti uri več predstavitev']]),
       ];

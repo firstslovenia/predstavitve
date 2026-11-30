@@ -87,7 +87,8 @@ every request sends it as `X-Round`; without it the server uses the newest round
 - **Omejitve** — max periods per day (1–20), alternatives besides the primary option (0–10), presenters per class (1–20).
   A limit can't go below what is in use (the error says which class).
 - **Časi ur** — start / end of every period. Defaults are the school's bell times (1. ura 07:30–08:15 … 14. ura 18:50–19:35);
-  **Preberi čase z v.sync.si** reads them again.
+  **Preberi čase z v.sync.si** reads them again. The times are shown under the period numbers in the timetables (Urnik,
+  Urnik dijaka, Dijaki) and in the Ura column of Opravičevanje and Urnik profesorja.
 - **Oddelki** — add / rename / delete (several at once), and a generator for letter + number + letter,
   e.g. `G, E, R` × `1-4` × `A-D` → G1A … R4D (existing ones skipped; the preview marks them green, new ones red).
 - **Stanja** — colour (the Stanje cell on Termini), **Potrjeno** (chosen option bold), **Opravljeno** (set by the Opravljeno

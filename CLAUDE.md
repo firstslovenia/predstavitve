@@ -7,6 +7,7 @@ README.md describes the features, pages and API in detail; read it before larger
 ## Working with the user
 - The user writes Slovenian: answer in Slovenian. The UI text is Slovenian; code, comments, commits and README are English.
 - Commit / push only when asked. Commit footer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- No pull requests for this project: commit and push straight to `master`.
 - Never commit databases (`data/`, `*.db`) or `db/seed.sql` (the school's real data). Don't put server IPs, passwords
   or personal data in the repo.
 - The user's own dev server may be running on port 3000: test on another port (`PORT=3013 npm start`) and stop only

@@ -15,6 +15,13 @@ export async function loadMeta() {
 }
 
 export const periods = () => Array.from({ length: meta.settings.max_periods }, (_, i) => i + 1);
+// A period's time from Nastavitve → Časi ur, e.g. "07:30–08:15" ('' when not set)
+export function periodTime(p) {
+  const t = meta.period_times.find(x => x.period === p);
+  return t && (t.start_time || t.end_time) ? `${t.start_time || '?'}–${t.end_time || '?'}` : '';
+}
+// The period number with its time below, as a timetable row header (th) or a table cell (td)
+export const periodCell = (p, tag = 'td') => el(tag, { class: 'period' }, String(p ?? ''), p != null && periodTime(p) && el('small', { class: 'time' }, periodTime(p)));
 export const stanjeLabels = () => meta.stanja.map(s => s.label);
 export const stanjeInfo = label => meta.stanja.find(s => s.label === label);
 
@@ -46,7 +53,7 @@ export const countClass = n => (n >= 2 ? 'c-green' : n === 1 ? 'c-orange' : 'c-r
 export function grid(cellFn) {
   return el('table', { class: 'grid' },
     el('thead', {}, el('tr', {}, el('th', {}, 'Ura'), meta.days.map(d => el('th', {}, d.label)))),
-    el('tbody', {}, periods().map(p => el('tr', {}, el('th', {}, p), meta.days.map(d => {
+    el('tbody', {}, periods().map(p => el('tr', {}, periodCell(p, 'th'), meta.days.map(d => {
       const items = [].concat(cellFn(d.id, p) || []);
       return items.length > 1
         ? el('td', { class: 'clash', title: `${items.length} hkrati` }, el('small', { class: 'clash-label' }, `⚠ ${items.length} hkrati`), items)

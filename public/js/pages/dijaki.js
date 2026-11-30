@@ -2,7 +2,7 @@
 // groups, any subject / teacher, Jaka, Opravičilo, manjkam) with the presentations of every hour
 import { checkbox, el, input, legend, select, teacherInput, toast } from '../dom.js';
 import { api, clearPref, enc, get, pref, qs, setPref } from '../api.js';
-import { loadMeta, meta, periods } from '../meta.js';
+import { loadMeta, meta, periodCell, periods } from '../meta.js';
 
 // What an import did (one or many students), shown after the page reloads
 function importReport(results) {
@@ -111,7 +111,7 @@ async function timetable(editor, student, students) {
       } }, 'Kopiraj')),
     el('table', { class: 'grid timetable' },
       el('thead', {}, el('tr', {}, el('th', {}, 'Ura'), meta.days.map(d => el('th', {}, d.label)))),
-      el('tbody', {}, periods().map(p => el('tr', {}, el('th', {}, p), meta.days.map(d => hourCell(d.id, p)))))),
+      el('tbody', {}, periods().map(p => el('tr', {}, periodCell(p, 'th'), meta.days.map(d => hourCell(d.id, p)))))),
     legend([['c-green', 'Opravičeno (opr.) — zagotovo lahko'], ['c-yellow', 'Jaka = 1 — verjetno lahko'], ['c-lav', 'Jaka = 0 — profesor ni obveščen'],
       ['c-peach', 'Več skupin — izberi, v kateri je dijak'], ['willing', 'Pripravljen manjkati (manjkam)']]),
     el('p', {}, el('span', { class: 'pres' }, el('b', {}, '▶ G1A')), ' = dijak predstavlja ta oddelek ob tej uri; ',
