@@ -201,12 +201,14 @@ export default async function pageNastavitve(root) {
     el('h2', {}, `Profesorji (${meta.teachers.length})`),
     addForm('Nov profesor', name => api('POST', '/api/teachers', { name })),
     el('p', {}, 'Email se vpiše v polje Za (To) emailov na strani Emaili; brez njega ostane polje prazno.'),
-    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Ime Priimek'), el('th', {}, 'Email'), el('th'))),
+    // One table broken into as many columns as fit the width (CSS columns), so the long list needs less scrolling
+    // (no header row: it wouldn't repeat in each column, and the e-mail placeholder already says what the field is)
+    el('div', { class: 'teacher-cols' }, el('table', {},
       el('tbody', {}, meta.teachers.map(t => el('tr', {},
-        el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide' })),
+        el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide', placeholder: 'Ime Priimek' })),
         el('td', {}, input(meta.teacher_emails?.[t], async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { email: v }); await loadMeta(); },
           { class: 'email', type: 'email', placeholder: 'ime.priimek@…' })),
-        el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload)))))),
+        el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload))))))),
     emailsImport(),
     el('h2', {}, 'Dnevi predstavitev'),
     addForm('Nov dan', label => api('POST', '/api/days', { label })),

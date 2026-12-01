@@ -266,3 +266,10 @@ html[data-theme="aurora"] .email-preview { border-radius: 10px; border-color: rg
 html[data-theme="aurora"] .email-preview table, html[data-theme="aurora"] .email-preview tbody tr:hover > td { background: #fff; box-shadow: none; }
 html[data-theme="aurora"] h3 { color: #c9c2ff; }
 html[data-theme="aurora"] .email-state.dirty { color: #fbbf24; }
+
+/* Nastavitve: the teachers' table flows into as many columns as fit the width */
+.teacher-cols { columns: 34em auto; column-gap: 24px; margin-bottom: 12px; }
+.teacher-cols table { width: 100%; margin-bottom: 0; }
+.teacher-cols tr { break-inside: avoid; }
+.teacher-cols td:first-child { width: 40%; }
+.teacher-cols td:last-child { width: 1.6em; }
