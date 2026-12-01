@@ -164,6 +164,17 @@ table.email-head th { width: 4em; }
 .email-help ol { margin: 6px 0; padding-left: 22px; }
 td input.email { min-width: 16em; }
 
+/* Kdo lahko manjka: willing students per hour (the cell's colour grows with the count), the clicked hour's list beside */
+.willing-layout { display: flex; gap: 20px; align-items: flex-start; flex-wrap: wrap; }
+.willing-grid td.willing-cell { cursor: pointer; background: color-mix(in srgb, var(--willing) var(--heat, 0%), transparent); }
+.willing-grid td.willing-cell:hover { box-shadow: inset 0 0 0 2px var(--hover); }
+.willing-grid td.willing-cell:focus-visible { outline: 2px solid var(--link); outline-offset: -2px; }
+.willing-grid td.focus { outline: 3px solid var(--link); outline-offset: -3px; }
+.willing-count { display: block; font-size: 17px; font-weight: 700; line-height: 1.2; }
+.willing-count.none { color: var(--del); font-size: 14px; }
+.willing-panel { position: sticky; top: 70px; flex: 1 1 26em; min-width: min(26em, 100%); max-height: calc(100vh - 90px); overflow: auto; }
+.willing-panel h3 { margin-top: 0; }
+.willing-heat { background: linear-gradient(90deg, color-mix(in srgb, var(--willing) 12%, transparent), color-mix(in srgb, var(--willing) 60%, transparent)); min-width: 4em; }
 /* Theme "Aurora" (Tema → Aurora): deep night-sky background with violet / cyan / pink northern-light gradients,
    a frosted-glass header and soft neon glows. Only active with html[data-theme="aurora"]. */
 html[data-theme="aurora"] {

@@ -9,6 +9,17 @@ route('GET', '/api/schedule', () =>
   q(`SELECT code, day_id, period, room, teacher, status, n_presenters
      FROM v_class WHERE day_id IS NOT NULL AND period IS NOT NULL ORDER BY sort_order`));
 
+// Pregled "manjkam": every hour a student is willing to miss (pripravljen manjkati), with what they have then and the
+// presentations they already present at that hour. An empty hour of an imported timetable is free ('/').
+route('GET', '/api/willing', () =>
+  q(`SELECT l.student_name AS name, st.student_class, l.day_id, l.period,
+            COALESCE(l.subject, CASE WHEN st.imported_at IS NOT NULL THEN '/' END) AS subject, l.teacher, l.jaka, l.opravicilo,
+            (SELECT group_concat(p.class_code, ', ') FROM presenter p JOIN v_class_slot v ON v.code = p.class_code
+             WHERE p.student_name = l.student_name AND v.day_id = l.day_id AND v.period = l.period) AS presenting
+     FROM student_lesson l JOIN student st ON st.name = l.student_name
+     WHERE l.willing = 1
+     ORDER BY st.student_class IS NULL, st.student_class, l.student_name`));
+
 // Sheet "UrnikDijaka": one student's presentations (vsi = 'Ne': only hours with Jaka = 1)
 route('GET', '/api/student-schedule', (_, __, query) =>
   q(`SELECT class_code, day_id, period, room, profesor, jaka, n_presenters, status

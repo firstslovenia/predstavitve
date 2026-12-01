@@ -64,6 +64,7 @@ public/js/pages/*.js   one module per page
 | Minili termini | — | `GET /api/passed`, `POST /api/classes/:code/done` |
 | Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
 | Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
+| Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) |
 | Urnik dijaka | UrnikDijaka | `GET /api/student-schedule` |
 | Opravičevanje | UrnikOpravičevanje | `GET /api/excuses` |
 | Urnik profesorja | UrnikProfesorja | `GET /api/teacher-schedule` |
