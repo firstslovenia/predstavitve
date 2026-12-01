@@ -260,18 +260,32 @@ export default async function pageNastavitve(root) {
     ];
   };
 
+  // Teachers in as many side-by-side tables as fit the width (top to bottom, then the next column), so the long list
+  // needs less scrolling. Split in JS: CSS columns don't break a table in Firefox. No header row: the placeholders say it.
+  const teacherRows = meta.teachers.map(t => el('tr', {},
+    el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide', placeholder: 'Ime Priimek' })),
+    el('td', {}, input(meta.teacher_emails?.[t], async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { email: v }); await loadMeta(); },
+      { class: 'email', type: 'email', placeholder: 'ime.priimek@…' })),
+    el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload))));
+  const teacherCols = el('div', { class: 'teacher-cols' });
+  let teacherColCount = 0;
+  const teacherObserver = new ResizeObserver(() => {
+    if (!teacherCols.isConnected) { teacherObserver.disconnect(); return; }
+    const colWidth = 32 * parseFloat(getComputedStyle(teacherCols).fontSize), gap = 24;   // keep in sync with style.css
+    const n = Math.max(1, Math.min(teacherRows.length, Math.floor((teacherCols.clientWidth + gap) / (colWidth + gap))));
+    if (n === teacherColCount) return;
+    teacherColCount = n;
+    const per = Math.ceil(teacherRows.length / n);
+    teacherCols.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+    teacherCols.replaceChildren(...Array.from({ length: Math.ceil(teacherRows.length / per) },
+      (_, i) => el('table', {}, el('tbody', {}, teacherRows.slice(i * per, (i + 1) * per)))));
+  });
+  teacherObserver.observe(teacherCols);
   const listsSection = [
     el('h2', {}, `Profesorji (${meta.teachers.length})`),
     addForm('Nov profesor', name => api('POST', '/api/teachers', { name })),
     el('p', {}, 'Email se vpiše v polje Za (To) emailov na strani Emaili; brez njega ostane polje prazno.'),
-    // One table broken into as many columns as fit the width (CSS columns), so the long list needs less scrolling
-    // (no header row: it wouldn't repeat in each column, and the e-mail placeholder already says what the field is)
-    el('div', { class: 'teacher-cols' }, el('table', {},
-      el('tbody', {}, meta.teachers.map(t => el('tr', {},
-        el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide', placeholder: 'Ime Priimek' })),
-        el('td', {}, input(meta.teacher_emails?.[t], async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { email: v }); await loadMeta(); },
-          { class: 'email', type: 'email', placeholder: 'ime.priimek@…' })),
-        el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload))))))),
+    teacherCols,
     emailsImport(),
     ...signatureSection(),
     el('h2', {}, 'Dnevi predstavitev'),
