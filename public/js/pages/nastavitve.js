@@ -31,7 +31,7 @@ export default async function pageNastavitve(root) {
   const roundsSection = [
     el('h2', {}, 'Runde predstavitev'),
     el('p', {}, 'Vsaka runda ima svoje oddelke, termine, predavatelje in dijake; med rundami preklapljaš zgoraj (Runda). ' +
-      'Nova runda prenese vse iz Nastavitev trenutne runde (omejitve, čase ur, oddelke, profesorje, dneve, stanja); termini, stanja oddelkov in predavatelji so prazni.'),
+      'Nova runda prenese vse iz Nastavitev trenutne runde (omejitve, čase ur, oddelke, profesorje z emaili, dneve, stanja, predloge emailov); termini, stanja oddelkov in predavatelji so prazni.'),
     el('div', { class: 'controls' },
       el('label', {}, 'Ime nove runde', rName),
       el('label', { class: 'inline' }, rStudents, ' prenesi tudi dijake (brez urnikov)'),
@@ -177,12 +177,37 @@ export default async function pageNastavitve(root) {
       el('td', { class: 'center' }, checkbox(s.done, v => patch({ done: v }))),
       el('td', {}, delButton(`Izbrišem stanje "${s.label}"?`, `/api/stanja/${enc(s.label)}`, reload)));
   };
+  // Many teachers' e-mails at once (pasted from a sheet, a mail's recipients …)
+  const emailsImport = () => {
+    const ta = el('textarea', { rows: 4, class: 'paste', placeholder: 'Ime Priimek <ime.priimek@sola.si>\nPriimek Ime; ime.priimek@sola.si' });
+    const done = sessionStorage.getItem('teachers.report') || '';
+    sessionStorage.removeItem('teachers.report');
+    const report = el('div', { class: 'report' }, done);
+    return el('details', { open: !!done }, el('summary', {}, 'Vnesi emaile več profesorjev naenkrat'),
+      el('p', {}, 'En profesor na vrstico: ime in email v poljubni obliki (npr. kopirano iz preglednice ali seznama prejemnikov). ' +
+        'Vrstni red imena in priimka ter šumniki niso pomembni; profesor mora že biti na seznamu.'),
+      ta, el('div', {}, el('button', { type: 'button', onclick: async () => {
+        const r = await api('POST', '/api/teachers/emails', { text: ta.value });
+        await loadMeta();
+        const lines = [`✓ Shranjenih emailov: ${r.set.length}`];
+        if (r.unknown.length) lines.push(`Ni na seznamu profesorjev (${r.unknown.length}):`, ...r.unknown.map(l => `  ${l}`));
+        if (r.invalid.length) lines.push(`Brez emaila (${r.invalid.length}):`, ...r.invalid.map(l => `  ${l}`));
+        sessionStorage.setItem('teachers.report', lines.join('\n'));
+        reload();
+      } }, 'Shrani emaile')),
+      report);
+  };
   const listsSection = [
     el('h2', {}, `Profesorji (${meta.teachers.length})`),
     addForm('Nov profesor', name => api('POST', '/api/teachers', { name })),
-    el('table', {}, el('tbody', {}, meta.teachers.map(t => el('tr', {},
-      el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide' })),
-      el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload)))))),
+    el('p', {}, 'Email se vpiše v polje Za (To) emailov na strani Emaili; brez njega ostane polje prazno.'),
+    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Ime Priimek'), el('th', {}, 'Email'), el('th'))),
+      el('tbody', {}, meta.teachers.map(t => el('tr', {},
+        el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide' })),
+        el('td', {}, input(meta.teacher_emails?.[t], async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { email: v }); await loadMeta(); },
+          { class: 'email', type: 'email', placeholder: 'ime.priimek@…' })),
+        el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload)))))),
+    emailsImport(),
     el('h2', {}, 'Dnevi predstavitev'),
     addForm('Nov dan', label => api('POST', '/api/days', { label })),
     el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Dan'), el('th', {}, 'Vrstni red'), el('th'))),

@@ -1,9 +1,9 @@
--- Predstavitve po razredih — SQLite schema (version 7)
+-- Predstavitve po razredih — SQLite schema (version 8)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 7;
+PRAGMA user_version = 8;
 
 -- Which round this database belongs to (one row). Checked when a .db file is imported into a round.
 CREATE TABLE round_info (
@@ -24,7 +24,8 @@ INSERT INTO setting(key, value) VALUES
 
 -- Sheet "Profesorji": list of teachers (unique — the sheet highlighted duplicates).
 CREATE TABLE teacher (
-  name TEXT PRIMARY KEY CHECK (trim(name) <> '')
+  name TEXT PRIMARY KEY CHECK (trim(name) <> ''),
+  email TEXT CHECK (email IS NULL OR email LIKE '_%@_%')   -- To: of the e-mails (Emaili); optional
 );
 CREATE UNIQUE INDEX teacher_name_ci ON teacher (lower(trim(name)));
 
@@ -129,6 +130,15 @@ CREATE TABLE teacher_check (
   category TEXT NOT NULL CHECK (category IN ('predstavitve', 'razredniki', 'ure')),
   teacher TEXT NOT NULL REFERENCES teacher(name) ON UPDATE CASCADE ON DELETE CASCADE,
   PRIMARY KEY (category, teacher)
+);
+
+-- Emaili page: the user's own e-mail templates (kind: 'predstavitev' = asking a teacher to present in their lesson,
+-- 'razrednik' = asking a razrednik to excuse presenters, 'profesor' = asking the teacher a presenter has a lesson with
+-- to excuse them). A kind without a row uses the default text (src/routes/emails.js). Copied to a new round.
+CREATE TABLE email_template (
+  kind TEXT PRIMARY KEY CHECK (kind IN ('predstavitev', 'razrednik', 'profesor')),
+  subject TEXT NOT NULL,
+  body TEXT NOT NULL
 );
 
 -- ==== VIEWS ====

@@ -4,15 +4,15 @@ import { api, enc, get, pref, setPref } from '../api.js';
 
 // key, label, the page that holds the e-mail's table (prefs set before opening it), how an item is described
 const CATEGORIES = [
-  { key: 'predstavitve', label: 'Profesorji, pri katerih bodo predstavitve',
+  { key: 'predstavitve', email: 'predstavitev', label: 'Profesorji, pri katerih bodo predstavitve',
     hint: 'Profesorji, v katerih urah bodo predstavitve (izbrana opcija na Termini).',
     page: 'Urnik profesorja', open: t => { setPref('prof.teacher', t); return '#profesor'; },
     item: i => `${i.class_code}: ${when(i)}${i.subject ? `, ${i.subject}` : ''}` },
-  { key: 'razredniki', label: 'Razredniki dijakov, ki predstavljajo',
+  { key: 'razredniki', email: 'razrednik', label: 'Razredniki dijakov, ki predstavljajo',
     hint: 'Razredniki dijakov, ki predstavljajo (dijaki s prosto uro ne potrebujejo opravičila, zato niso šteti).',
     page: 'Opravičevanje', open: t => { setPref('opr.who', 'Razrednik'); setPref('opr.teacher', t); return '#opravicevanje'; },
     item: i => `${i.student}${i.student_class ? ` (${i.student_class})` : ''}: ${when(i)}${i.subject ? `, ${i.subject}` : ''} → predstavlja v ${i.class_code}` },
-  { key: 'ure', label: 'Profesorji, pri katerih imajo dijaki takrat uro',
+  { key: 'ure', email: 'profesor', label: 'Profesorji, pri katerih imajo dijaki takrat uro',
     hint: 'Profesorji, pri katerih imajo dijaki uro ob času, ko predstavljajo (iz urnikov na strani Dijaki).',
     page: 'Opravičevanje', open: t => { setPref('opr.who', 'Profesor'); setPref('opr.teacher', t); return '#opravicevanje'; },
     item: i => `${i.student}${i.student_class ? ` (${i.student_class})` : ''}: ${when(i)}${i.subject ? `, ${i.subject}` : ''} → predstavlja v ${i.class_code}` },
@@ -77,7 +77,9 @@ export default async function pageChecklist(root) {
       el('td', { class: 'nowrap teacher' }, t.teacher),
       el('td', { class: 'check-items' }, t.items.map(i => el('div', {}, cat.item(i)))),
       el('td', { class: 'nowrap' }, el('a', { href: '#', title: `Odpri ${cat.page} za tega profesorja (tabela za email)`,
-        onclick: e => { e.preventDefault(); location.hash = cat.open(t.teacher); } }, cat.page)));
+        onclick: e => { e.preventDefault(); location.hash = cat.open(t.teacher); } }, cat.page),
+        ' · ', el('a', { href: '#emaili', title: 'Email za tega profesorja (predloga s tabelo)',
+          onclick: () => { setPref('email.kind', cat.email); setPref(`email.teacher.${cat.email}`, t.teacher); } }, 'Email')));
 
     out.replaceChildren(
       el('p', { class: 'check-hint' }, cat.hint),

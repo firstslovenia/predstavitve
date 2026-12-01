@@ -69,6 +69,7 @@ export const int = v => {
 export const bool = v => v === true || v === 1 || v === '1' || v === 'true';
 export const flag01 = v => { const s = text(v); if (s === null) return null; if (s === '0' || s === '1') return Number(s); throw new HttpError(400, 'Vrednost mora biti 0, 1 ali prazno'); };
 export const hhmm = label => v => { const s = text(v); if (s && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) throw new HttpError(400, `${label}: vpiši čas kot HH:MM`); return s; };
+export const email = v => { const s = text(v); if (s && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s)) throw new HttpError(400, `Neveljaven email: ${s}`); return s; };
 export const color = v => { const c = text(v); if (c && !/^#[0-9a-f]{6}$/i.test(c)) throw new HttpError(400, 'Barva mora biti #rrggbb'); return c; };
 
 // "UPDATE t SET a = $2, b = $3 WHERE <where> RETURNING *" from the fields of body that are in `fields` ({ name: converter })

@@ -108,22 +108,29 @@ function selectedRows(table, ranges) {
 }
 
 const vrstic = n => `${n} ${n % 100 === 1 ? 'vrstica' : n % 100 === 2 ? 'vrstici' : [3, 4].includes(n % 100) ? 'vrstice' : 'vrstic'}`;
-let pending = null;   // the table "Kopiraj tabelo" is copying, for the copy listener
+let pending = null;   // { html, text } that copyRich is copying, for the copy listener
 
-// Kopiraj tabelo: the header and all visible rows
-async function copyTable(table) {
-  const rows = tableRows(table).map(r => ({ head: r.head, cells: r.cells.map(cellText) }));
-  pending = rows;
+// HTML + plain text to the clipboard (execCommand works outside a secure context too; then the async Clipboard API).
+// Returns true when it worked.
+export async function copyRich(html, text) {
+  pending = { html, text };
   let ok = false;
   try { ok = document.execCommand('copy') && pending === null; } catch { ok = false; }
   pending = null;
   if (!ok && navigator.clipboard?.write && window.ClipboardItem) {
-    const { html, text } = clipboardFormats(rows);
     try {
       await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([html], { type: 'text/html' }), 'text/plain': new Blob([text], { type: 'text/plain' }) })]);
       ok = true;
     } catch { ok = false; }
   }
+  return ok;
+}
+
+// Kopiraj tabelo: the header and all visible rows
+async function copyTable(table) {
+  const rows = tableRows(table).map(r => ({ head: r.head, cells: r.cells.map(cellText) }));
+  const { html, text } = clipboardFormats(rows);
+  const ok = await copyRich(html, text);
   toast(ok ? `Tabela je kopirana (${vrstic(rows.length - 1)}).` : 'Kopiranje ni uspelo — označi celice in pritisni Ctrl+C.', !ok);
 }
 
@@ -132,7 +139,7 @@ async function copyTable(table) {
 // the same line as its number.
 document.addEventListener('copy', e => {
   if (pending) {
-    const { html, text } = clipboardFormats(pending);
+    const { html, text } = pending;
     e.clipboardData.setData('text/html', html);
     e.clipboardData.setData('text/plain', text);
     e.preventDefault();

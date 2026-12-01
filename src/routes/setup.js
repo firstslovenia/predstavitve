@@ -1,5 +1,5 @@
 // Nastavitve: rounds, database file, limits, period times, teachers, days, stanja — and the page metadata
-import { FileResponse, HttpError, bool, color, hhmm, int, required, route, updateSql } from '../http.js';
+import { FileResponse, HttpError, bool, color, email, hhmm, int, required, route, updateSql } from '../http.js';
 import { SETTINGS, one, q, settings, teacherNames, tx } from '../store.js';
 import { createRound, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
 import { periodTimes } from '../vsync.js';
@@ -12,6 +12,7 @@ route('GET', '/api/meta', () => ({
   settings: settings(),
   days: q('SELECT id, label FROM day ORDER BY sort_order, id'),
   teachers: teacherNames(),
+  teacher_emails: Object.fromEntries(q('SELECT name, email FROM teacher WHERE email IS NOT NULL').map(r => [r.name, r.email])),
   students: q('SELECT name FROM student ORDER BY name').map(r => r.name),
   stanja: q('SELECT label, color, confirmed, done FROM stanje ORDER BY sort_order, label'),
   period_times: q('SELECT period, start_time, end_time FROM period_time ORDER BY period'),
@@ -79,7 +80,29 @@ route('POST', '/api/period-times/import', async () => {
 
 // ---- teachers (sheet Profesorji; a rename carries over everywhere) ----
 route('POST', '/api/teachers', (_, body) => one('INSERT INTO teacher(name) VALUES ($1) RETURNING *', [required('ime')(body.name)]));
-route('PATCH', '/api/teachers/:name', ({ name }, body) => one('UPDATE teacher SET name = $2 WHERE name = $1 RETURNING *', [name, required('ime')(body.name)]));
+route('PATCH', '/api/teachers/:name', ({ name }, body) => {
+  const row = one(...updateSql('teacher', body, { name: required('ime'), email }, 'name = $1', [name]));
+  if (!row) throw new HttpError(404, `Ni profesorja ${name}`);
+  return row;
+});
+// E-mails of many teachers at once: one per line, "Ime Priimek <naslov>", "Ime Priimek; naslov", a pasted sheet row …
+// The name may also be "Priimek Ime" (word order and letter case / šumniki don't matter). Returns what matched and what not.
+route('POST', '/api/teachers/emails', (_, body) => {
+  const key = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).sort().join(' ');
+  const byKey = new Map(teacherNames().map(n => [key(n), n]));
+  const out = { set: [], unknown: [], invalid: [] };
+  tx(() => {
+    for (const line of String(body.text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean)) {
+      const m = line.match(/[^\s<>;,"'()\[\]]+@[^\s<>;,"'()\[\]]+/);
+      if (!m) { out.invalid.push(line); continue; }
+      const name = byKey.get(key(line.replace(m[0], ' ')));
+      if (!name) { out.unknown.push(line); continue; }
+      q('UPDATE teacher SET email = $2 WHERE name = $1', [name, email(m[0])]);
+      out.set.push(name);
+    }
+  });
+  return out;
+});
 route('DELETE', '/api/teachers/:name', ({ name }) => { q('DELETE FROM teacher WHERE name = $1', [name]); return { ok: true }; });
 
 // ---- presentation days (header of sheet Urnik) ----

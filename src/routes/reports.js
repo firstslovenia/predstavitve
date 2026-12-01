@@ -17,21 +17,24 @@ route('GET', '/api/student-schedule', (_, __, query) =>
      ORDER BY day_sort, period`, [query.get('name') || '', query.get('vsi') || 'Da']));
 
 // Sheet "UrnikOpravičevanje": students a teacher (who = Profesor) or razrednik (who = Razrednik) must excuse
-route('GET', '/api/excuses', (_, __, query) => {
-  const asProf = (query.get('who') || 'Profesor') === 'Profesor';
+export function excuses(who, teacher, vsi = 'Da') {
+  const asProf = who === 'Profesor';
   const col = asProf ? 'profesor' : 'razrednik', other = asProf ? 'razrednik' : 'profesor';
   return q(`SELECT name, student_class, day_label, period, subject_at_hour, ${other} AS other_teacher,
                    CASE WHEN n_presenters > 2 THEN 1 WHEN n_presenters = 2 THEN 2 ELSE 3 END AS priority,
                    class_code, n_presenters, status
             FROM v_presenter
             WHERE ${col} = $1 AND subject_at_hour IS NOT '/' AND ($2 = 'Da' OR jaka = 1) AND profesor IS NOT class_teacher
-            ORDER BY day_sort, period, name`, [query.get('teacher') || '', query.get('vsi') || 'Da']);
-});
+            ORDER BY day_sort, period, name`, [teacher || '', vsi]);
+}
+route('GET', '/api/excuses', (_, __, query) =>
+  excuses(query.get('who') || 'Profesor', query.get('teacher'), query.get('vsi') || 'Da'));
 
 // Sheet "UrnikProfesorja": presentations held in a teacher's lessons
-route('GET', '/api/teacher-schedule', (_, __, query) =>
+export const teacherSchedule = teacher =>
   q(`SELECT code, day_label, period, room, subject, stanje, status
-     FROM v_class WHERE teacher = $1 ORDER BY day_sort, period`, [query.get('teacher') || '']));
+     FROM v_class WHERE teacher = $1 ORDER BY day_sort, period`, [teacher || '']);
+route('GET', '/api/teacher-schedule', (_, __, query) => teacherSchedule(query.get('teacher')));
 
 // Sheet "ProfesorjiZaTepst" (Manjkajoča opravičila): teachers of students with Jaka = 1 but no excuse yet
 route('GET', '/api/missing-excuses', () =>

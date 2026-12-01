@@ -9,13 +9,13 @@ export const clearPref = key => localStorage.removeItem('pref.' + key);
 // Every request goes to the selected round (the server uses the newest when none / an unknown one is sent)
 export const roundHeaders = () => (pref('round', '') ? { 'X-Round': pref('round', '') } : {});
 
-// JSON request; an error shows a toast and throws, a change shows "Shranjeno"
-export async function api(method, url, body) {
+// JSON request; an error shows a toast and throws, a change shows "Shranjeno" (unless quiet)
+export async function api(method, url, body, { quiet = false } = {}) {
   const res = await fetch(url, { method, headers: { ...roundHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); throw new Error(data.error); }
-  if (method !== 'GET') toast('Shranjeno');
+  if (method !== 'GET' && !quiet) toast('Shranjeno');
   return data;
 }
 export const get = url => api('GET', url);

@@ -137,6 +137,31 @@ table.checklist td.check-items { font-size: 13px; }
 table.checklist tr.checked td { opacity: .55; }
 table.checklist tr.checked td.teacher { text-decoration: line-through; }
 
+/* Emaili: template editor beside the preview; the preview is white "paper" like the e-mail itself, in every theme */
+h3 { font-size: 14px; margin: 14px 0 6px; }
+.email-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 1000px) { .email-cols { grid-template-columns: minmax(0, 1fr); } }
+.email-field { display: flex; flex-direction: column; gap: 2px; font-weight: 600; margin-bottom: 8px; }
+textarea, .email-subject, .email-from, .paste { font: inherit; color: inherit; background: var(--focus-bg); border: 1px solid var(--border); border-radius: 3px; padding: 4px 6px; box-sizing: border-box; }
+.email-subject, .email-body { width: 100%; font-weight: normal; }
+.email-body { resize: vertical; line-height: 1.45; min-height: 14em; }
+.email-from { min-width: 22em; }
+textarea:focus, .email-subject:focus, .email-from:focus, .paste:focus { outline: none; border-color: var(--link); }
+textarea.paste { display: block; width: min(40em, 100%); margin-bottom: 6px; }
+.email-ph { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.email-ph small { opacity: .75; }
+.email-state { font-size: 12px; opacity: .75; }
+.email-state.dirty { opacity: 1; color: var(--orange); font-weight: 600; }
+table.email-head { margin-bottom: 6px; }
+table.email-head th { width: 4em; }
+.email-preview { background: #fff; color: #222; border: 1px solid var(--border); border-radius: 4px; padding: 12px 14px; margin-bottom: 8px;
+  font-family: Arial, Helvetica, sans-serif; font-size: 13px; line-height: 1.4; overflow-x: auto; }
+.email-preview table { margin: 0; background: #fff; box-shadow: none; }
+.email-preview td { color: #222; }
+.missing { color: var(--del); }
+.email-help ol { margin: 6px 0; padding-left: 22px; }
+td input.email { min-width: 16em; }
+
 /* Theme "Aurora" (Tema → Aurora): deep night-sky background with violet / cyan / pink northern-light gradients,
    a frosted-glass header and soft neon glows. Only active with html[data-theme="aurora"]. */
 html[data-theme="aurora"] {
@@ -233,3 +258,11 @@ html[data-theme="aurora"] #toast {
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); box-shadow: 0 0 24px rgba(124, 92, 255, .45);
 }
 html[data-theme="aurora"] #toast.err { background: rgba(80, 10, 40, .9); border-color: #f43f5e; box-shadow: 0 0 24px rgba(244, 63, 94, .5); }
+html[data-theme="aurora"] textarea, html[data-theme="aurora"] .email-subject, html[data-theme="aurora"] .email-from, html[data-theme="aurora"] .paste {
+  background: rgba(20, 18, 54, .8); border: 1px solid rgba(150, 140, 255, .35); border-radius: 8px;
+}
+html[data-theme="aurora"] textarea:focus, html[data-theme="aurora"] .email-subject:focus, html[data-theme="aurora"] .email-from:focus { box-shadow: var(--glow); }
+html[data-theme="aurora"] .email-preview { border-radius: 10px; border-color: rgba(167, 139, 250, .6); box-shadow: 0 0 22px rgba(124, 92, 255, .45); }
+html[data-theme="aurora"] .email-preview table, html[data-theme="aurora"] .email-preview tbody tr:hover > td { background: #fff; box-shadow: none; }
+html[data-theme="aurora"] h3 { color: #c9c2ff; }
+html[data-theme="aurora"] .email-state.dirty { color: #fbbf24; }

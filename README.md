@@ -48,7 +48,7 @@ src/store.js           q() / tx() on the current round's database, settings
 src/presenters.js      adding presenters, "manjkam" (put willing students on the presentations of their hour)
 src/vsync.js           v.sync.si timetables (easistent-tt API), day labels → dates, teacher matching
 src/razredniki.js      razredniki detected from RUR (v.sync.si, imported timetables) and classmates
-src/routes/*.js        API: setup (meta, rounds, database, Nastavitve), classes, students, reports
+src/routes/*.js        API: setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
 db/schema.sql          tables + views (the spreadsheet's formula sheets)
 public/js/main.js      router, round switcher, theme
 public/js/{dom,api,meta}.js   el() / controls, fetch + remembered values, shared page data and colours
@@ -68,6 +68,7 @@ public/js/pages/*.js   one module per page
 | Urnik profesorja | UrnikProfesorja | `GET /api/teacher-schedule` |
 | Manjkajoča opravičila | ProfesorjiZaTepst | `GET /api/missing-excuses` |
 | Checklist | — | `GET /api/checklist`, `PUT /api/checklist/:category/:teacher`, `DELETE /api/checklist/:category`; ticks in `teacher_check` |
+| Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`; templates in `email_template` |
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
 | Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting`, `period_time`, `class`, `teacher`, `day`, `stanje` |
 
@@ -101,12 +102,40 @@ is the presentation itself is skipped, so each teacher's link opens a non-empty 
 **Skrij odkljukane** hides ticked rows; **Ponastavi kljukice** unticks the whole category. Ticks are stored per round in
 `teacher_check` (shared by all browsers; a new round starts empty; renaming / deleting a teacher carries over).
 
+## Emaili
+
+Templates for the three e-mails, filled in per teacher with the table the e-mail needs:
+
+- **Prošnja za predstavitev pri uri** (`predstavitev`): teachers whose lesson a presentation is held in; the table of Urnik profesorja.
+- **Prošnja razredniku za opravičilo** (`razrednik`): razredniki of the presenters; the table of Opravičevanje (Who? = Razrednik).
+- **Prošnja profesorju, ki dijaka uči, za opravičilo** (`profesor`): the teacher a presenter has a lesson with at that hour;
+  the table of Opravičevanje (Who? = Profesor).
+
+Each template has a subject and a body (plain text, one paragraph per line) with placeholders `{profesor}` (the recipient),
+`{od}` / `{do}` (the first / last day in Nastavitve → Dnevi, e.g. `2. 12.`) and `{tabela}` (the table; appended at the end
+when missing). **Shrani predlogo** stores it per round in `email_template` (copied to a new round); **Ponastavi na
+privzeto** deletes the row, so the built-in text (`src/routes/emails.js`) is used again. The preview shows one teacher's
+e-mail with the unsaved text; **Kopiraj email** copies it as HTML (each line a `<div>`, the table as in Kopiraj tabelo) +
+plain text, for Gmail. **Poslano (Checklist)** ticks the teacher in the matching Checklist category; the Checklist has an
+**Email** link per teacher.
+
+**Vsi emaili za Thunderbird** downloads one draft per teacher and kind with a non-empty table (optionally skipping teachers
+ticked in the Checklist): a `.zip` with a folder per kind and one `.eml` per teacher, or one `.mbox`. The drafts are
+`multipart/alternative` (text + HTML) with `X-Mozilla-Draft-Info` and `X-Unsent: 1`; To is the teacher's e-mail
+(Nastavitve → Profesorji, empty when unknown) and From the optional **Pošiljatelj** (`setting.email_from`). In Thunderbird,
+drag the `.eml` files into Osnutki (Drafts) and double-click one to edit and send it; the `.mbox` imports with
+ImportExportTools NG. The zip is written without compression and without dependencies (`zlib.crc32`).
+
+Teachers' e-mails are edited in Nastavitve → Profesorji, or pasted many at once (**Vnesi emaile več profesorjev naenkrat**,
+`POST /api/teachers/emails`: one teacher per line, any format with the address in it; name word order, letter case and
+šumniki don't matter).
+
 ## Rounds (runde)
 
 Each round (e.g. December 2026, Marec 2027) is its own database. The header's **Runda** picks it (kept per browser) and
 every request sends it as `X-Round`; without it the server uses the newest round.
 
-- **Ustvari novo rundo** copies everything from Nastavitve of the current round (settings, period times, stanja, teachers,
+- **Ustvari novo rundo** copies everything from Nastavitve of the current round (settings, period times, stanja, teachers with e-mails, e-mail templates,
   days, classes); classes start at the first stanje with no slots or presenters. "prenesi tudi dijake" also copies the
   students (name, oddelek, razrednik) without timetables.
 - Deleting a round keeps its database in `data/backups/runda-…-izbrisana-*.db`.
@@ -174,10 +203,10 @@ Opravljeno. The nav shows how many still wait.
 
 ## Database versions
 
-`db/schema.sql` sets `PRAGMA user_version` (now 7). An older database is migrated when opened or imported: tables are
+`db/schema.sql` sets `PRAGMA user_version` (now 8). An older database is migrated when opened or imported: tables are
 recreated from the schema, matching columns copied, then the data steps of the skipped versions run (`src/db.js`):
 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice · 4 stanje colours · 5 stanje opravljeno, period
-times · 6 round_info; "vse ure opravičene" becomes excused presentation hours · 7 checklist ticks (`teacher_check`). A copy is saved to `data/backups/` first.
+times · 6 round_info; "vse ure opravičene" becomes excused presentation hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`). A copy is saved to `data/backups/` first.
 
 ## Differences from the spreadsheet
 
