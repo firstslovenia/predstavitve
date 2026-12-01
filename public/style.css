@@ -269,7 +269,9 @@ html[data-theme="aurora"] h3 { color: #c9c2ff; }
 html[data-theme="aurora"] .email-state.dirty { color: #fbbf24; }
 
 /* Nastavitve: the teachers' table flows into as many columns as fit the width */
-.teacher-cols { columns: 34em auto; column-gap: 24px; margin-bottom: 12px; }
+/* 28em: two columns already from ~830 px wide (laptops, browser zoom, a window on half the screen) */
+.teacher-cols { columns: 28em auto; column-gap: 24px; margin-bottom: 12px; }
+.teacher-cols td input.email { min-width: 0; }
 .teacher-cols table { width: 100%; margin-bottom: 0; }
 .teacher-cols tr { break-inside: avoid; }
 .teacher-cols td:first-child { width: 40%; }
