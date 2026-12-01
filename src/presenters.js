@@ -1,6 +1,6 @@
 // Presenters of a class, and "pripravljen manjkati" (willing students are put on the presentations held in that hour)
 import { HttpError } from './http.js';
-import { one, q, settings } from './store.js';
+import { one, q, settings, tx } from './store.js';
 
 const count = code => one('SELECT count(*) AS n FROM presenter WHERE class_code = $1', [code]).n;
 const insert = (code, student) => one(`INSERT INTO presenter(class_code, position, student_name)
@@ -33,6 +33,26 @@ export function addWilling({ student, day, period, classCode }) {
     added.push(classCode ? c.student_name : c.code);
   }
   return { added, full };
+}
+
+// A class's slot may change (chosen option, or the day / hour of an option): update() makes the change and returns the
+// class row. When the hour really changed, all presenters of the class are taken off and the students willing to miss
+// the new hour ("manjkam") are put on. Returns { row, willing: { added, full, removed } } — added / removed are the net
+// change (a student willing at both hours is in neither).
+const slotOf = code => one('SELECT day_id, period FROM v_class_slot WHERE code = $1', [code]);
+export function moveClassSlot(code, update) {
+  return tx(() => {
+    const before = slotOf(code);
+    const row = update();
+    if (!row) return { row };
+    const cls = row.code ?? row.class_code, after = slotOf(cls);
+    const moved = before && after && after.day_id !== null && after.period !== null
+      && (before.day_id !== after.day_id || before.period !== after.period);
+    if (!moved) return { row, willing: { ...addWilling({ classCode: cls }), removed: [] } };
+    const old = q('DELETE FROM presenter WHERE class_code = $1 RETURNING student_name', [cls]).map(r => r.student_name).filter(Boolean);
+    const { added, full } = addWilling({ classCode: cls });
+    return { row, willing: { added: added.filter(n => !old.includes(n)), full, removed: old.filter(n => !added.includes(n)) } };
+  });
 }
 
 // No longer willing to miss that hour → off the presentations held then. Returns the class codes.

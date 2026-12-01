@@ -1,7 +1,7 @@
 // Classes (sheet "Profesorji(editstanje)"): slots, chosen option, stanje — and their presenters (sheet "Predstavitve(editdijaki)")
 import { HttpError, int, required, route, text, updateSql } from '../http.js';
 import { addMissingTeachers, one, q, settings, teacherNames, tx } from '../store.js';
-import { addPresenter, addWilling } from '../presenters.js';
+import { addPresenter, addWilling, moveClassSlot } from '../presenters.js';
 import { backupCurrent } from '../rounds.js';
 import { classHourSlots, classLessons, sameClass } from '../vsync.js';
 
@@ -37,11 +37,13 @@ const option = v => {
   if (n !== null && (n < 0 || n > max)) throw new HttpError(400, `Opcija mora biti med 0 in ${max}`);
   return n;
 };
-// Rename, stanje, chosen option. A new chosen option puts willing students of that hour on the class.
+// Rename, stanje, chosen option. A new chosen option moves the class to another hour: all presenters are taken off and
+// the students willing to miss the new hour ("manjkam") put on.
 route('PATCH', '/api/classes/:code', ({ code }, body) => {
-  const row = one(...updateSql('class', body, { code: required('oddelek'), stanje: text, chosen_option: option }, 'code = $1', [code]));
+  const update = () => one(...updateSql('class', body, { code: required('oddelek'), stanje: text, chosen_option: option }, 'code = $1', [code]));
+  const { row, willing } = 'chosen_option' in body ? moveClassSlot(code, update) : { row: update() };
   if (!row) throw new HttpError(404, 'Oddelek ne obstaja');
-  return { ...row, willing: 'chosen_option' in body ? addWilling({ classCode: row.code }) : undefined };
+  return { ...row, willing };
 });
 route('DELETE', '/api/classes/:code', ({ code }) => { q('DELETE FROM class WHERE code = $1', [code]); return { ok: true }; });
 
@@ -60,11 +62,11 @@ route('PUT', '/api/classes/:code/options/:n', ({ code, n }, body) => {
   if (no === null || no < 0 || no > max_alternatives) throw new HttpError(400, `Opcija mora biti med 0 in ${max_alternatives}`);
   const period = int(body.period);
   if (period !== null && (period < 0 || period > max_periods)) throw new HttpError(400, `Ura mora biti med 0 in ${max_periods}`);
-  const row = one(`INSERT INTO slot_option(class_code, option_no, day_id, period, room, subject, teacher)
+  const { row, willing } = moveClassSlot(code, () => one(`INSERT INTO slot_option(class_code, option_no, day_id, period, room, subject, teacher)
     VALUES ($1, $2, $3, $4, $5, $6, $7)
     ON CONFLICT (class_code, option_no) DO UPDATE SET day_id = $3, period = $4, room = $5, subject = $6, teacher = $7
-    RETURNING *`, [code, no, int(body.day_id), period, text(body.room), text(body.subject), text(body.teacher)]);
-  return { ...row, willing: addWilling({ classCode: code }) };
+    RETURNING *`, [code, no, int(body.day_id), period, text(body.room), text(body.subject), text(body.teacher)]));
+  return { ...row, willing };
 });
 
 // Room / subject / teacher of a slot from the class's own timetable on v.sync.si (day + period must be set).

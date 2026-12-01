@@ -180,8 +180,10 @@ Every hour holds subject, teacher, **J** (Jaka: 1 = verjetno lahko, 0 = profesor
 - **Opraviči ure predstavitev** sets Opravičilo = 1 in the hours of all the student's presentations.
   A free hour counts as Jaka = 1 and Opravičilo = 1.
 - **manjkam** (pripravljen manjkati) puts the student on every presentation held in that hour (filling an empty presenter
-  row first; full classes are reported); unticking takes them off. When a class's chosen option or slot changes, willing
-  students of the new hour are added to that class only, so a presenter removed by hand is not put back.
+  row first; full classes are reported); unticking takes them off. When a class moves to another hour (its chosen option
+  changes, or the day / period of the chosen option), all its presenters are taken off and the students willing to miss
+  the new hour are put on (the toast lists who was removed and added). Other edits put the willing students of the
+  class's hour on that class only, so a presenter removed by hand is not put back.
 
 ## Termini: fill from the timetable
 

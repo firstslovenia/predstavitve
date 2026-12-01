@@ -63,9 +63,13 @@ export function grid(cellFn) {
 }
 export const CLASH_LEGEND = ['clash', 'Več predstavitev ob isti uri'];
 
-// Students who are "pripravljen manjkati" in a class's new hour were put on it
-export function willingToast(code, w) {
-  if (!w) return;
-  if (w.added.length) toast(`${code}: dodani predavatelji (pripravljeni manjkati): ${w.added.join(', ')}`);
-  if (w.full.length) toast(`${code}: ni prostora za dijake, ki so pripravljeni manjkati (največ predavateljev)`);
+// A class moved to another hour: its presenters were taken off and the students "pripravljen manjkati" then put on
+export function willingText(code, w) {
+  if (!w) return '';
+  const parts = [];
+  if (w.removed?.length) parts.push(`odstranjeni predavatelji (ob novi uri nimajo "manjkam"): ${w.removed.join(', ')}`);
+  if (w.added.length) parts.push(`dodani predavatelji (pripravljeni manjkati): ${w.added.join(', ')}`);
+  if (w.full.length) parts.push('ni prostora za vse dijake, ki so pripravljeni manjkati (največ predavateljev)');
+  return parts.length ? `${code}: ${parts.join('; ')}` : '';
 }
+export function willingToast(code, w) { const t = willingText(code, w); if (t) toast(t); }

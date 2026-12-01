@@ -1,7 +1,7 @@
 // Termini — sheet "Profesorji(editstanje)": every class's options (day, hour, room, subject, teacher), chosen option, stanje
 import { el, input, legend, select, teacherInput, toast, txt } from '../dom.js';
 import { api, enc, get } from '../api.js';
-import { loadMeta, meta, optionLabels, optionName, paintColor, stanjeInfo, stanjeLabels, willingToast } from '../meta.js';
+import { loadMeta, meta, optionLabels, optionName, paintColor, stanjeInfo, stanjeLabels, willingText, willingToast } from '../meta.js';
 
 export default async function pageTermini(root) {
   const classes = await get('/api/classes');
@@ -23,24 +23,28 @@ export default async function pageTermini(root) {
       optTd.className = c.chosen_option === null ? 'opt-none' : c.chosen_option === 0 ? 'opt-primary' : 'opt-alt';
     };
     // day + hour set → room, subject and teacher from the class's timetable on v.sync.si
-    const fill = async n => {
+    // note: the presenters taken off / put on by the same change, shown again after the timetable (one toast at a time)
+    const fill = async (n, note = '') => {
       toast(`${c.code}: berem urnik z v.sync.si …`);
       let r;
-      try { r = await api('POST', `${url}/options/${n}/fill`); } catch { return; }
+      try { r = await api('POST', `${url}/options/${n}/fill`); } catch { if (note) setTimeout(() => toast(note), 6000); return; }
       Object.assign(c.options[n], r);
       for (const f of ['room', 'subject', 'teacher']) inputs[n][f].value = txt(r[f]);
       toast(`${c.code}: ` + (r.free ? 'oddelek ima to uro prosto' : `${r.subject}${r.room ? ' v ' + r.room : ''}${r.teacher ? ', ' + r.teacher : ''}`) +
         (r.groups ? ` — ${r.groups} skupine, učitelja vpiši sam` : '') +
-        (r.addedTeachers.length ? ` — dodani profesorji: ${r.addedTeachers.join(', ')}` : ''));
+        (r.addedTeachers.length ? ` — dodani profesorji: ${r.addedTeachers.join(', ')}` : '') +
+        (note ? `\n${note}` : ''));
       if (r.addedTeachers.length) loadMeta();
     };
     const save = async (n, field, value) => {
       const o = c.options[n];
       o[field] = value;
       const r = await api('PUT', `${url}/options/${n}`, { day_id: o.day_id, period: o.period, room: o.room, subject: o.subject, teacher: o.teacher });
-      willingToast(c.code, r.willing);
+      const note = willingText(c.code, r.willing);
+      delete r.willing;
       Object.assign(o, r);
-      if ((field === 'day_id' || field === 'period') && o.day_id !== null && o.period !== null) fill(n);
+      if ((field === 'day_id' || field === 'period') && o.day_id !== null && o.period !== null) fill(n, note);
+      else if (note) toast(note);
     };
 
     stanjeTd.append(select(['', ...stanjeLabels()], c.stanje, async v => { await api('PATCH', url, { stanje: v }); c.stanje = v || null; paint(); }));
