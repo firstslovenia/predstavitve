@@ -1,6 +1,6 @@
 // Emaili: e-mail templates for the three kinds of requests, a preview per teacher (copy into Gmail), and all e-mails as
 // Thunderbird drafts (.zip of .eml files or one .mbox)
-import { checkbox, copyRich, el, select, toast } from '../dom.js';
+import { checkbox, copyRich, el, emailFrame, select, toast } from '../dom.js';
 import { api, enc, get, pref, qs, roundHeaders, setPref } from '../api.js';
 
 const PLACEHOLDERS = [
@@ -113,8 +113,7 @@ export default async function pageEmaili(root) {
     if (n !== seq) return;   // a newer preview is on its way
     const idx = list.indexOf(r);
     const go = d => { setPref(`email.teacher.${kind}`, list[(idx + d + list.length) % list.length].teacher); renderPreview(); };
-    const box = el('div', { class: 'email-preview' });
-    box.innerHTML = mail.html;   // built and escaped by the server
+    const box = el('div', { class: 'email-preview' }, emailFrame(mail.html));   // built and escaped by the server
     preview.replaceChildren(
       el('div', { class: 'table-tools' },
         el('label', { class: 'inline' }, 'Profesor', select(list.map(x => [x.teacher, `${x.checked ? '✓ ' : ''}${x.teacher} (${x.rows})`]), teacher,
@@ -196,7 +195,8 @@ export default async function pageEmaili(root) {
         el('label', { class: 'email-field' }, 'Besedilo', body),
         chips,
         el('div', { class: 'table-tools' }, saveBtn, resetBtn, state),
-        el('p', {}, el('small', {}, 'Predloge se shranijo v bazo te runde in se prenesejo v novo rundo.'))),
+        el('p', {}, el('small', {}, 'Predloge se shranijo v bazo te runde in se prenesejo v novo rundo. ',
+          data.signature ? 'Na koncu je tvoj podpis' : 'Podpisa ni', ' (', el('a', { href: '#nastavitve' }, 'Nastavitve → Email podpis'), ').'))),
       el('section', {}, el('h3', {}, 'Predogled'), preview)),
     el('h3', {}, 'Vsi emaili za Thunderbird'),
     exportBox);

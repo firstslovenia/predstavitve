@@ -7,6 +7,7 @@ import { one, q } from '../store.js';
 import { slug, stamp } from '../config.js';
 import { currentRound } from '../rounds.js';
 import { excuses, teacherSchedule } from './reports.js';
+import { htmlToText, sanitizeHtml } from '../sanitize.js';
 
 const INTRO = 'S septembrom so se ponovno začele priprave na tekmovanje FIRST Tech Challenge, sedaj pa bi radi v ekipo povabili nove člane.';
 const LENGTH = 'in bi trajale 10–15 min, skupaj z vprašanji in demonstracijo robota pa po dosedanjih izkušnjah okoli 20 min.';
@@ -113,9 +114,18 @@ function tableHtml({ head, rows }) {
 }
 const tableText = ({ head, rows }) => [head, ...rows].map(r => r.map(v => String(v ?? '').replace(/\t/g, ' ')).join('\t')).join('\n');
 
+// ---- signature (Nastavitve → Email podpis): HTML or plain text, stored as written in setting.email_signature ----
+const SIGNATURE_MAX = 500_000;   // characters (a small embedded logo fits)
+const signatureSource = () => one("SELECT value FROM setting WHERE key = 'email_signature'")?.value ?? '';
+// The cleaned signature: { source, html, text, removed } — html is always sanitized, whoever wrote the source
+function signature(source = signatureSource()) {
+  const { html, removed } = sanitizeHtml(source);
+  return { source, html, text: htmlToText(html), removed };
+}
+
 // → { subject, html, text }. Each line of the body is a <div> (Gmail's / Thunderbird's own format); {tabela} anywhere
-// in a line is the table (appended at the end when the body has none).
-export function fill(tpl, teacher, tbl, vars = dateVars()) {
+// in a line is the table (appended at the end when the body has none). The signature goes on the line after the body.
+export function fill(tpl, teacher, tbl, vars = dateVars(), sig = signature()) {
   const values = { ...vars, profesor: teacher };
   const put = s => s.replace(/\{(profesor|od|do)\}/g, (_, k) => values[k]);
   let body = tpl.body.replace(/\r\n?/g, '\n');
@@ -124,7 +134,10 @@ export function fill(tpl, teacher, tbl, vars = dateVars()) {
     const parts = put(line).split('{tabela}');
     return parts.map((p, i) => (i ? tableHtml(tbl) : '') + (p.trim() || parts.length === 1 ? `<div>${esc(p) || '<br>'}</div>` : '')).join('');
   }).join('');
-  return { subject: put(tpl.subject).replace(/\s+/g, ' ').trim(), html: `<div>${html}</div>`, text: put(body).replaceAll('{tabela}', tableText(tbl)) };
+  const text = put(body).replaceAll('{tabela}', tableText(tbl)).replace(/\s+$/, '');
+  return { subject: put(tpl.subject).replace(/\s+/g, ' ').trim(),
+    html: `<div>${html}${sig.html ? `<div class="signature">${sig.html}</div>` : ''}</div>`,
+    text: sig.text ? `${text}\n${sig.text}` : text };
 }
 
 // ---- Thunderbird drafts ----
@@ -195,12 +208,12 @@ const fromSetting = () => one("SELECT value FROM setting WHERE key = 'email_from
 
 // All drafts of the chosen kinds (open = skip teachers ticked in the Checklist): [{ kind, teacher, name, data }]
 function drafts(kinds, onlyOpen) {
-  const vars = dateVars(), ura = periodText(), from = sender(fromSetting()), out = [];
+  const vars = dateVars(), ura = periodText(), from = sender(fromSetting()), sig = signature(), out = [];
   for (const kind of kinds) {
     const tpl = template(kind), n = Object.keys(KINDS).indexOf(kind) + 1;
     for (const r of recipients(kind)) {
       if (onlyOpen && r.checked) continue;
-      const mail = fill(tpl, r.teacher, table(kind, r.teacher, ura), vars);
+      const mail = fill(tpl, r.teacher, table(kind, r.teacher, ura), vars, sig);
       out.push({ kind, teacher: r.teacher, name: `${n}-${kind}/${r.teacher.replace(/[\\/:*?"<>|]/g, '_')}.eml`, data: eml(mail, address(r.teacher, r.email), from) });
     }
   }
@@ -212,6 +225,7 @@ function drafts(kinds, onlyOpen) {
 route('GET', '/api/emails', () => ({
   templates: Object.keys(KINDS).map(template),
   from: fromSetting(),
+  signature: !!signature().html,
   vars: dateVars(),
   recipients: Object.fromEntries(Object.keys(KINDS).map(k => [k, recipients(k)])),
 }));
@@ -233,6 +247,22 @@ route('PUT', '/api/email-from', (_, body) => {
   if (from) q("INSERT INTO setting(key, value) VALUES ('email_from', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [from]);
   else q("DELETE FROM setting WHERE key = 'email_from'");
   return { from: from ?? '' };
+});
+
+// Email podpis (Nastavitve): { source, html, text, removed }. PUT saves the source (empty = no signature); preview
+// cleans unsaved source. Only the sanitized html ever reaches a page or an e-mail.
+const signatureInput = v => {
+  const s = String(v ?? '').replace(/\r\n?/g, '\n').trim();
+  if (s.length > SIGNATURE_MAX) throw new HttpError(400, `Podpis je predolg (največ ${SIGNATURE_MAX.toLocaleString('sl-SI')} znakov; sliko raje vstavi kot povezavo https namesto vdelane)`);
+  return s;
+};
+route('GET', '/api/email-signature', () => signature());
+route('POST', '/api/email-signature/preview', (_, body) => signature(signatureInput(body.source)));
+route('PUT', '/api/email-signature', (_, body) => {
+  const source = signatureInput(body.source);
+  if (source) q("INSERT INTO setting(key, value) VALUES ('email_signature', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [source]);
+  else q("DELETE FROM setting WHERE key = 'email_signature'");
+  return signature(source);
 });
 
 // One teacher's e-mail with the given (possibly unsaved) subject / body: { to, subject, html, text, rows }

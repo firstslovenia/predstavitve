@@ -29,6 +29,19 @@ export const checkbox = (checked, onchange, attrs = {}) => el('input', { type: '
 export const legend = rows =>
   el('table', { class: 'legend' }, el('tbody', {}, rows.map(([cls, label]) => el('tr', {}, el('td', { class: cls }, ' '), el('td', {}, label)))));
 
+// E-mail HTML as the recipient sees it: in a sandboxed frame (no scripts, none of the page's styles), as tall as its
+// content. Pass the frame back to show new HTML in it without a new element.
+const FRAME_CSS = 'html,body{margin:0;background:#fff;color:#222;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.4}img{max-width:100%}';
+export function emailFrame(html, frame) {
+  if (!frame) {
+    frame = el('iframe', { class: 'email-frame', title: 'Predogled emaila', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox' });
+    const fit = () => { const d = frame.contentDocument; if (d?.body) frame.style.height = d.documentElement.scrollHeight + 'px'; };
+    frame.addEventListener('load', () => { fit(); frame.contentDocument?.querySelectorAll('img').forEach(i => i.addEventListener('load', fit)); });
+  }
+  frame.srcdoc = `<!DOCTYPE html><html><head><meta charset="utf-8"><base target="_blank"><style>${FRAME_CSS}</style></head><body>${html}</body></html>`;
+  return frame;
+}
+
 export function toast(msg, isErr = false) {
   const t = document.getElementById('toast');
   t.textContent = msg; t.className = isErr ? 'err' : ''; t.hidden = false;

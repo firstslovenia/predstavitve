@@ -47,6 +47,7 @@ src/http.js            routes, JSON / file responses, input converters, error me
 src/store.js           q() / tx() on the current round's database, settings
 src/presenters.js      adding presenters, "manjkam" (put willing students on the presentations of their hour)
 src/vsync.js           v.sync.si timetables (easistent-tt API), day labels → dates, teacher matching
+src/sanitize.js        e-mail signature HTML cleaned to a safe subset (allowlist), HTML → plain text
 src/razredniki.js      razredniki detected from RUR (v.sync.si, imported timetables) and classmates
 src/routes/*.js        API: setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
 db/schema.sql          tables + views (the spreadsheet's formula sheets)
@@ -68,7 +69,7 @@ public/js/pages/*.js   one module per page
 | Urnik profesorja | UrnikProfesorja | `GET /api/teacher-schedule` |
 | Manjkajoča opravičila | ProfesorjiZaTepst | `GET /api/missing-excuses` |
 | Checklist | — | `GET /api/checklist`, `PUT /api/checklist/:category/:teacher`, `DELETE /api/checklist/:category`; ticks in `teacher_check` |
-| Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`; templates in `email_template` |
+| Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`, `GET` / `PUT /api/email-signature`, `POST /api/email-signature/preview`; templates in `email_template` |
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
 | Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting`, `period_time`, `class`, `teacher`, `day`, `stanje` |
 
@@ -125,6 +126,14 @@ ticked in the Checklist): a `.zip` with a folder per kind and one `.eml` per tea
 (Nastavitve → Profesorji, empty when unknown) and From the optional **Pošiljatelj** (`setting.email_from`). In Thunderbird,
 drag the `.eml` files into Osnutki (Drafts) and double-click one to edit and send it; the `.mbox` imports with
 ImportExportTools NG. The zip is written without compression and without dependencies (`zlib.crc32`).
+
+**Email podpis** (Nastavitve) is added to every e-mail of the page (preview, Kopiraj email, `.eml` / `.mbox`), on the line
+after the body. It is plain text (each line kept) or HTML, stored as written in `setting.email_signature` (per round,
+copied to a new round). A box under the field takes pasted formatted text (e.g. a signature copied from Gmail) as HTML.
+Every use goes through `src/sanitize.js`: an allowlist of formatting / table tags and attributes, links only http(s) /
+mailto / tel, images only http(s) / `data:image`, no scripts, styles, frames, forms, `on…` attributes or CSS `url()`;
+unclosed tags are closed. Nastavitve lists what was removed. The text parts get a plain-text version of it. Previews of
+e-mails are shown in a sandboxed iframe (no scripts, none of the page's styles), as a mail client shows them.
 
 Teachers' e-mails are edited in Nastavitve → Profesorji, or pasted many at once (**Vnesi emaile več profesorjev naenkrat**,
 `POST /api/teachers/emails`: one teacher per line, any format with the address in it; name word order, letter case and

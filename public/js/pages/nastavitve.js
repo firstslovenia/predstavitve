@@ -1,5 +1,5 @@
-// Nastavitve: rounds, database file, limits, period times, classes, teachers, days, stanja
-import { checkbox, el, input, legend, toast } from '../dom.js';
+// Nastavitve: rounds, database file, limits, period times, classes, teachers, e-mail signature, days, stanja
+import { checkbox, el, emailFrame, input, legend, toast } from '../dom.js';
 import { api, clearPref, enc, get, pref, roundHeaders, setPref } from '../api.js';
 import { loadMeta, meta, paintColor } from '../meta.js';
 
@@ -20,7 +20,7 @@ const delButton = (question, url, done) => el('button', { class: 'del', onclick:
 
 export default async function pageNastavitve(root) {
   const reload = async () => { await loadMeta(); pageNastavitve(root); };
-  const [rounds, classes] = await Promise.all([get('/api/rounds'), get('/api/classes')]);
+  const [rounds, classes, sig] = await Promise.all([get('/api/rounds'), get('/api/classes'), get('/api/email-signature')]);
   const addForm = (label, onAdd) => {
     const i = el('input');
     return el('div', { class: 'controls' }, el('label', {}, label, i), el('button', { onclick: async () => { await onAdd(i.value); reload(); } }, 'Dodaj'));
@@ -197,6 +197,69 @@ export default async function pageNastavitve(root) {
       } }, 'Shrani emaile')),
       report);
   };
+  // E-mail signature (HTML or plain text) added to every e-mail of the Emaili page. The server cleans it; the preview
+  // shows the cleaned version and what was removed.
+  const signatureSection = () => {
+    let saved = sig.source, seq = 0, timer = null;
+    const ta = el('textarea', { class: 'signature-src', rows: 8, spellcheck: 'false', 'data-key': 'signature',
+      placeholder: 'Jaka Novak\nFIRST Tech Challenge Slovenija\n\nali HTML, npr. <b>Jaka Novak</b><br><a href="https://…">…</a>', oninput: () => edited() });
+    ta.value = sig.source;
+    const box = el('div', { class: 'email-preview signature-preview' });
+    let frame = null;
+    const removed = el('div', { class: 'report' });
+    const state = el('span', { class: 'email-state' });
+    const saveBtn = el('button', { type: 'button', onclick: () => save(ta.value) }, 'Shrani podpis');
+    const clearBtn = el('button', { type: 'button', onclick: () => { if (confirm('Odstranim podpis?')) save(''); } }, 'Odstrani podpis');
+    const show = r => {
+      if (r.html) { frame = emailFrame(r.html, frame); if (!box.contains(frame)) box.replaceChildren(frame); }   // sanitized by the server
+      else box.replaceChildren(el('span', { class: 'missing' }, '(brez podpisa)'));
+      removed.textContent = r.removed.length ? `Odstranjeno iz HTML-ja (ni dovoljeno v emailu): ${r.removed.join(', ')}` : '';
+    };
+    const showState = () => {
+      const dirty = ta.value.trim() !== saved;
+      state.textContent = dirty ? '● Neshranjene spremembe' : saved ? 'Shranjeno' : 'Ni podpisa';
+      state.className = 'email-state' + (dirty ? ' dirty' : '');
+      saveBtn.disabled = !dirty; clearBtn.disabled = !saved && !ta.value.trim();
+    };
+    const edited = () => {
+      showState();
+      clearTimeout(timer);
+      timer = setTimeout(async () => {
+        const n = ++seq;
+        try { const r = await api('POST', '/api/email-signature/preview', { source: ta.value }, { quiet: true }); if (n === seq) show(r); } catch { /* toast shown */ }
+      }, 300);
+    };
+    async function save(source) {
+      const r = await api('PUT', '/api/email-signature', { source });
+      saved = r.source; ta.value = r.source; show(r); showState();
+    }
+    // Pasting formatted text (e.g. a signature copied from an e-mail in Gmail) takes its HTML instead of the plain text
+    const pasteBox = el('div', { class: 'signature-paste', contenteditable: 'true', tabindex: 0,
+      onpaste: e => {
+        const html = e.clipboardData.getData('text/html');
+        e.preventDefault();
+        if (!html) { toast('V odložišču ni oblikovanega besedila — prilepi ga kar v polje HTML.', true); return; }
+        ta.value = html.replace(/^[\s\S]*?<!--StartFragment-->|<!--EndFragment-->[\s\S]*$/g, '').replace(/^\s*<meta[^>]*>/i, '').trim();
+        edited(); toast('Oblikovan podpis prilepljen kot HTML — preveri predogled in shrani.');
+      },
+      onkeydown: e => { if (e.key !== 'Tab' && !e.ctrlKey && !e.metaKey) e.preventDefault(); } }, 'Klikni sem in prilepi (Ctrl+V) oblikovan podpis');
+    show(sig); showState();
+    return [
+      el('h2', {}, 'Email podpis'),
+      el('p', {}, 'Podpis se doda na konec vseh emailov s strani ', el('a', { href: '#emaili' }, 'Emaili'),
+        ' (predogled, Kopiraj email, .eml in .mbox osnutki), v vrstico pod besedilom. Vpiši navadno besedilo (vsaka vrstica ostane svoja) ali HTML. ' +
+        'Če ima Gmail ali Thunderbird že svoj podpis, ga tam izklopi, sicer bo podpis dvakrat.'),
+      el('p', {}, el('small', {}, 'Varnost: HTML se pred uporabo očisti. Ostanejo oblikovanje, tabele, povezave (https, mailto, tel) in slike (https ali vdelane data:image); ' +
+        'skripte, slogi <style>, iframe, obrazci, atributi on… in povezave javascript: se odstranijo. Podpis velja za to rundo in se prenese v novo rundo.')),
+      el('div', { class: 'email-cols' },
+        el('section', {},
+          el('label', { class: 'email-field' }, 'Podpis (besedilo ali HTML)', ta),
+          pasteBox,
+          el('div', { class: 'table-tools' }, saveBtn, clearBtn, state)),
+        el('section', {}, el('div', { class: 'email-field' }, 'Predogled'), box, removed)),
+    ];
+  };
+
   const listsSection = [
     el('h2', {}, `Profesorji (${meta.teachers.length})`),
     addForm('Nov profesor', name => api('POST', '/api/teachers', { name })),
@@ -210,6 +273,7 @@ export default async function pageNastavitve(root) {
           { class: 'email', type: 'email', placeholder: 'ime.priimek@…' })),
         el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload))))))),
     emailsImport(),
+    ...signatureSection(),
     el('h2', {}, 'Dnevi predstavitev'),
     addForm('Nov dan', label => api('POST', '/api/days', { label })),
     el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Dan'), el('th', {}, 'Vrstni red'), el('th'))),
