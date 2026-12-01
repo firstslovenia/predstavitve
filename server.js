@@ -9,6 +9,7 @@ import './src/routes/setup.js';
 import './src/routes/classes.js';
 import './src/routes/students.js';
 import './src/routes/reports.js';
+import './src/routes/checklist.js';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ico': 'image/x-icon' };
 async function serveStatic(res, pathname) {

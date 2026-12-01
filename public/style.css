@@ -125,6 +125,18 @@ table.hideable tr:hover td.hide-cell button, table.hideable td.hide-cell button:
 @media print { table.hideable .hide-cell, .table-tools { display: none; } }
 table.hideable.copying small.time { display: inline; }
 
+/* Checklist profesorjev: category choice, ticked (obveščen) teachers greyed out */
+.check-cats { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.check-cat { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 4px; cursor: pointer; }
+.check-cat.active { border-color: var(--link); box-shadow: inset 0 0 0 1px var(--link); font-weight: 600; }
+.check-count { white-space: nowrap; font-size: 12px; font-weight: normal; padding: 0 6px; border-radius: 9px; background: var(--th); }
+.check-hint { margin: 4px 0 8px; opacity: .8; }
+.table-tools label.inline { display: flex; }
+table.checklist td { vertical-align: middle; }
+table.checklist td.check-items { font-size: 13px; }
+table.checklist tr.checked td { opacity: .55; }
+table.checklist tr.checked td.teacher { text-decoration: line-through; }
+
 /* Theme "Aurora" (Tema → Aurora): deep night-sky background with violet / cyan / pink northern-light gradients,
    a frosted-glass header and soft neon glows. Only active with html[data-theme="aurora"]. */
 html[data-theme="aurora"] {
@@ -182,7 +194,7 @@ html[data-theme="aurora"] tbody.cls { border-top-color: #7c6bff; }
 
 /* Form controls and buttons */
 html[data-theme="aurora"] .controls input, html[data-theme="aurora"] .controls select,
-html[data-theme="aurora"] header select, html[data-theme="aurora"] main > div > select {
+html[data-theme="aurora"] header select, html[data-theme="aurora"] main > div > select, html[data-theme="aurora"] .table-tools select {
   background: rgba(20, 18, 54, .8); color: var(--fg); border: 1px solid rgba(150, 140, 255, .35); border-radius: 8px; padding: 3px 6px;
 }
 html[data-theme="aurora"] select option { color: var(--fg); background: #15133a; }
@@ -209,6 +221,11 @@ html[data-theme="aurora"] .chip { border-radius: 999px; padding: 2px 9px; box-sh
 html[data-theme="aurora"] .badge { background: linear-gradient(120deg, #f43f5e, #d946ef); box-shadow: 0 0 10px rgba(244, 63, 94, .7); }
 html[data-theme="aurora"] .clash { box-shadow: inset 0 0 0 2px var(--clash-line), inset 0 0 14px rgba(34, 211, 238, .35); }
 html[data-theme="aurora"] table.hideable td.hide-cell button:hover { text-shadow: 0 0 8px rgba(255, 122, 168, .9); }
+html[data-theme="aurora"] .check-cat { border-radius: 999px; background: rgba(20, 18, 54, .6); border-color: rgba(150, 140, 255, .35); transition: box-shadow .2s; }
+html[data-theme="aurora"] .check-cat:hover { box-shadow: 0 0 12px rgba(124, 92, 255, .4); }
+html[data-theme="aurora"] .check-cat.active { background: linear-gradient(120deg, rgba(124, 58, 237, .55), rgba(14, 165, 233, .4)); border-color: rgba(167, 139, 250, .7); box-shadow: 0 0 14px rgba(124, 92, 255, .55); }
+html[data-theme="aurora"] .check-count { background: rgba(255, 255, 255, .12); }
+html[data-theme="aurora"] input[type=radio] { accent-color: #22d3ee; }
 html[data-theme="aurora"] .pres b { background: linear-gradient(120deg, #0891b2, #7c3aed); border-color: transparent; }
 html[data-theme="aurora"] .report:not(:empty) { background: rgba(18, 16, 48, .6); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 html[data-theme="aurora"] #toast {

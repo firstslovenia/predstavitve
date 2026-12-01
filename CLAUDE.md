@@ -31,7 +31,7 @@ src/store.js         q() / one() / tx() on the current round's database, setting
 src/presenters.js    adding presenters, "manjkam" (willing students)
 src/vsync.js         v.sync.si timetables (easistent-tt API)
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
-src/routes/*.js      setup (meta, rounds, Nastavitve), classes, students, reports
+src/routes/*.js      setup (meta, rounds, Nastavitve), classes, students, reports, checklist
 db/schema.sql        tables + views (v_class_slot, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
 public/js/main.js    hash router, round switcher, theme
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
@@ -39,7 +39,7 @@ public/js/pages/*.js one module per page
 ```
 
 ## Database changes
-- Change `db/schema.sql` and bump `PRAGMA user_version` (now 6).
+- Change `db/schema.sql` and bump `PRAGMA user_version` (now 7).
 - Generic migration (`src/db.js`): old tables are renamed, the schema is recreated, matching columns are copied
   (each table is emptied first, so schema default rows don't clash). Data that must be transformed goes in
   `DATA_STEPS[newVersion]`, which runs when migrating from an older version. A backup goes to `data/backups/` first.

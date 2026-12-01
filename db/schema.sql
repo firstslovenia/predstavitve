@@ -1,9 +1,9 @@
--- Predstavitve po razredih — SQLite schema (version 6)
+-- Predstavitve po razredih — SQLite schema (version 7)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 6;
+PRAGMA user_version = 7;
 
 -- Which round this database belongs to (one row). Checked when a .db file is imported into a round.
 CREATE TABLE round_info (
@@ -121,6 +121,15 @@ CREATE TABLE presenter (
   student_name TEXT REFERENCES student(name) ON UPDATE CASCADE ON DELETE CASCADE
 );
 CREATE INDEX presenter_class ON presenter(class_code);
+
+-- Checklist page: teachers ticked off in a category (e.g. they were already sent an e-mail). Belongs to the round
+-- (a new round starts with an empty checklist). category: 'predstavitve' = a presentation is held in their lesson,
+-- 'razredniki' = razrednik of a presenter, 'ure' = a presenter has their lesson at the presentation's hour.
+CREATE TABLE teacher_check (
+  category TEXT NOT NULL CHECK (category IN ('predstavitve', 'razredniki', 'ure')),
+  teacher TEXT NOT NULL REFERENCES teacher(name) ON UPDATE CASCADE ON DELETE CASCADE,
+  PRIMARY KEY (category, teacher)
+);
 
 -- ==== VIEWS ====
 

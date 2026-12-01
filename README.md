@@ -67,6 +67,7 @@ public/js/pages/*.js   one module per page
 | Opravičevanje | UrnikOpravičevanje | `GET /api/excuses` |
 | Urnik profesorja | UrnikProfesorja | `GET /api/teacher-schedule` |
 | Manjkajoča opravičila | ProfesorjiZaTepst | `GET /api/missing-excuses` |
+| Checklist | — | `GET /api/checklist`, `PUT /api/checklist/:category/:teacher`, `DELETE /api/checklist/:category`; ticks in `teacher_check` |
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
 | Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting`, `period_time`, `class`, `teacher`, `day`, `stanje` |
 
@@ -83,6 +84,22 @@ is copied as plain text). The clipboard gets a bare HTML table (1px black border
 same cells as tab-separated text, so it pastes cleanly into Gmail and other mail (no empty line above), Sheets, Excel and
 Docs. The ✕ column is never copied, and the Ura column is copied as `3. (09:10–09:55)`. A selection that also covers
 other page content is copied by the browser, without the ✕ column.
+
+## Checklist (profesorji)
+
+Three lists of teachers to write to, each teacher with a tick (e.g. "the e-mail is sent"). Only presentations with a chosen
+slot (day + period) count:
+
+- **Profesorji, pri katerih bodo predstavitve** (`predstavitve`): the teacher of the chosen slot (Termini). Link: Urnik profesorja.
+- **Razredniki dijakov, ki predstavljajo** (`razredniki`): razredniki of the presenters. Link: Opravičevanje (Razrednik).
+- **Profesorji, pri katerih imajo dijaki takrat uro** (`ure`): the teacher a presenter has a lesson with at the presentation's
+  hour (Dijaki timetables). Link: Opravičevanje (Profesor).
+
+Razredniki and lesson teachers follow Opravičevanje (Vsi = Da): a presenter with a free hour needs no excuse and a lesson that
+is the presentation itself is skipped, so each teacher's link opens a non-empty table for the e-mail. Each row lists why
+(class, day, period, subject, student). **Kopiraj imena** copies the names (unticked or all, one per line or comma-separated);
+**Skrij odkljukane** hides ticked rows; **Ponastavi kljukice** unticks the whole category. Ticks are stored per round in
+`teacher_check` (shared by all browsers; a new round starts empty; renaming / deleting a teacher carries over).
 
 ## Rounds (runde)
 
@@ -157,10 +174,10 @@ Opravljeno. The nav shows how many still wait.
 
 ## Database versions
 
-`db/schema.sql` sets `PRAGMA user_version` (now 6). An older database is migrated when opened or imported: tables are
+`db/schema.sql` sets `PRAGMA user_version` (now 7). An older database is migrated when opened or imported: tables are
 recreated from the schema, matching columns copied, then the data steps of the skipped versions run (`src/db.js`):
 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice · 4 stanje colours · 5 stanje opravljeno, period
-times · 6 round_info; "vse ure opravičene" becomes excused presentation hours. A copy is saved to `data/backups/` first.
+times · 6 round_info; "vse ure opravičene" becomes excused presentation hours · 7 checklist ticks (`teacher_check`). A copy is saved to `data/backups/` first.
 
 ## Differences from the spreadsheet
 
