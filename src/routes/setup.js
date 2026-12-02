@@ -1,9 +1,11 @@
-// Nastavitve: rounds, database file, limits, period times, teachers, days, stanja — and the page metadata
+// Nastavitve: rounds, database file, limits, period times, teachers, days, stanja, Discord — and the page metadata
 import { FileResponse, HttpError, bool, color, email, hhmm, int, required, route, updateSql } from '../http.js';
 import { SETTINGS, one, q, settings, teacherNames, tx } from '../store.js';
 import { createRound, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
+import { checkWebhook, daysWithDates, discordConfig, saveDiscordConfig, sendDay, webhookUrl } from '../discord.js';
+import { localNow } from '../config.js';
 
 // Everything the pages need for their dropdowns and headers
 route('GET', '/api/meta', () => ({
@@ -121,3 +123,16 @@ route('PATCH', '/api/stanja/:label', ({ label }, body) => {
   return row;
 });
 route('DELETE', '/api/stanja/:label', ({ label }) => { q('DELETE FROM stanje WHERE label = $1', [label]); return { ok: true }; });
+
+// ---- Discord (daily message with the day's presentations, src/discord.js) ----
+route('GET', '/api/discord', () => ({ ...discordConfig(), days: daysWithDates() }));
+route('PUT', '/api/discord', (_, body) => saveDiscordConfig(body));
+// Test: post a day's presentations now (day_id, default today; a day without presentations says so). The URL in the
+// body, if given, is tried without saving it.
+route('POST', '/api/discord/test', async (_, body) => {
+  const days = daysWithDates(), today = localNow().slice(0, 10);
+  const day = body.day_id ? days.find(d => d.id === int(body.day_id)) : days.find(d => d.iso === today);
+  if (body.day_id && !day) throw new HttpError(404, 'Dan ne obstaja');
+  const url = checkWebhook(body.url) || webhookUrl();
+  return sendDay(day || { id: -1, label: `danes (${today.slice(8, 10).replace(/^0/, '')}. ${today.slice(5, 7).replace(/^0/, '')}.)` }, { test: true, url });
+});

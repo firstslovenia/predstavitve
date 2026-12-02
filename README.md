@@ -49,6 +49,7 @@ src/presenters.js      adding presenters, "manjkam" (put willing students on the
 src/vsync.js           v.sync.si timetables (easistent-tt API), day labels → dates, teacher matching
 src/sanitize.js        e-mail signature HTML cleaned to a safe subset (allowlist), HTML → plain text
 src/razredniki.js      razredniki detected from RUR (v.sync.si, imported timetables) and classmates
+src/discord.js         daily Discord message with the day's presentations (webhook, scheduler)
 src/routes/*.js        API: setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
 db/schema.sql          tables + views (the spreadsheet's formula sheets)
 public/js/main.js      router, round switcher, theme
@@ -72,7 +73,7 @@ public/js/pages/*.js   one module per page
 | Checklist | — | `GET /api/checklist`, `PUT /api/checklist/:category/:teacher`, `DELETE /api/checklist/:category`; ticks in `teacher_check` |
 | Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`, `GET` / `PUT /api/email-signature`, `POST /api/email-signature/preview`; templates in `email_template` |
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
-| Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting`, `period_time`, `class`, `teacher`, `day`, `stanje` |
+| Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting` (incl. Discord), `period_time`, `class`, `teacher`, `day`, `stanje` |
 
 **Opravičevanje** and **Urnik profesorja**: ✕ at the end of a row hides it from view only, to copy the table without
 some rows (nothing is saved; the rows come back with **Prikaži skrite vrstice**, a reload or another choice above).
@@ -139,6 +140,22 @@ e-mails are shown in a sandboxed iframe (no scripts, none of the page's styles),
 Teachers' e-mails are edited in Nastavitve → Profesorji, or pasted many at once (**Vnesi emaile več profesorjev naenkrat**,
 `POST /api/teachers/emails`: one teacher per line, any format with the address in it; name word order, letter case and
 šumniki don't matter).
+
+## Discord
+
+Every morning at **Čas pošiljanja** (Nastavitve → Discord, default 07:00 in the server's `TZ`) each round posts that day's
+presentations to a Discord webhook: one embed per presentation (period and time, class, room, subject, teacher, stanje)
+with its presenters (oddelek, whether they are excused / probably can / the teacher doesn't know, the lesson they miss)
+and the status. A presentation whose stanje is not Potrjeno or Opravljeno is orange and marked **⚠️ NEPOTRJENO**.
+"Today" is the day in Dnevi predstavitev whose label's date is today; nothing is posted on a day without presentations.
+A server that starts up to 3 hours after the time still sends that morning's message; `setting.discord_last_sent` keeps
+it from being sent twice, and a failed send is retried every 10 minutes within that window.
+
+The webhook URL is `setting.discord_webhook` (per round, copied to a new round) or, when that is empty, the
+`DISCORD_WEBHOOK_URL` environment variable (docker-compose passes it from a Portainer stack variable). Only
+`https://discord.com/api/webhooks/…` URLs are accepted, and pages see just the end of it (`GET /api/discord`).
+**Pošlji test zdaj** (`POST /api/discord/test`, `{ day_id, url }`) posts a chosen day right away, marked as a test; a URL
+typed in the field is tried without saving it. `PUT /api/discord` saves `{ url, time }`.
 
 ## Rounds (runde)
 

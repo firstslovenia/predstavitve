@@ -5,6 +5,7 @@ import path from 'node:path';
 import { PORT, PUBLIC_DIR } from './src/config.js';
 import { dispatch } from './src/http.js';
 import { closeRounds, inRound, openRounds } from './src/rounds.js';
+import { startDiscordScheduler } from './src/discord.js';
 import './src/routes/setup.js';
 import './src/routes/classes.js';
 import './src/routes/students.js';
@@ -23,6 +24,7 @@ async function serveStatic(res, pathname) {
 }
 
 openRounds();
+startDiscordScheduler();   // daily Discord message with the day's presentations
 
 // /api/… works on the round in the X-Round header (or ?round=, for download links); anything else is a static file
 const server = http.createServer((req, res) => {

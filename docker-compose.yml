@@ -14,7 +14,10 @@ services:
     expose:
       - "3000"               # only reachable through the proxy (no port on the host)
     environment:
-      TZ: Europe/Ljubljana   # used for backup file names
+      TZ: Europe/Ljubljana   # backup file names, Minili termini, time of the daily Discord message
+      # Optional Discord webhook for the daily message (Nastavitve → Discord overrides it). Set it as a stack
+      # environment variable in Portainer, never here: anyone with the URL can post to the channel.
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
     volumes:
       - predstavitve-data:/app/data   # SQLite database + data/backups
     networks:

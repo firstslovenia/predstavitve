@@ -1,4 +1,4 @@
-// Nastavitve: rounds, database file, limits, period times, classes, teachers, e-mail signature, days, stanja
+// Nastavitve: rounds, database file, limits, period times, classes, teachers, e-mail signature, Discord, days, stanja
 import { checkbox, el, emailFrame, input, legend, toast } from '../dom.js';
 import { api, clearPref, enc, get, pref, roundHeaders, setPref } from '../api.js';
 import { loadMeta, meta, paintColor } from '../meta.js';
@@ -20,7 +20,7 @@ const delButton = (question, url, done) => el('button', { class: 'del', onclick:
 
 export default async function pageNastavitve(root) {
   const reload = async () => { await loadMeta(); pageNastavitve(root); };
-  const [rounds, classes, sig] = await Promise.all([get('/api/rounds'), get('/api/classes'), get('/api/email-signature')]);
+  const [rounds, classes, sig, discord] = await Promise.all([get('/api/rounds'), get('/api/classes'), get('/api/email-signature'), get('/api/discord')]);
   const addForm = (label, onAdd) => {
     const i = el('input');
     return el('div', { class: 'controls' }, el('label', {}, label, i), el('button', { onclick: async () => { await onAdd(i.value); reload(); } }, 'Dodaj'));
@@ -260,6 +260,44 @@ export default async function pageNastavitve(root) {
     ];
   };
 
+  // ---- Discord: daily message with the day's presentations ----
+  const discordSection = () => {
+    const url = el('input', { class: 'wide', type: 'url', placeholder: 'https://discord.com/api/webhooks/…', autocomplete: 'off' });
+    const time = el('input', { type: 'time', value: discord.time });
+    const today = new Date().toLocaleDateString('sv-SE');   // local YYYY-MM-DD
+    const day = el('select', {}, el('option', { value: '' }, 'danes'),
+      discord.days.map(d => el('option', { value: d.id }, d.label + (d.iso === today ? ' (danes)' : ''))));
+    const current = discord.source === 'nastavitve' ? `nastavljen tukaj (${discord.hint})`
+      : discord.source === 'env' ? `iz spremenljivke DISCORD_WEBHOOK_URL (${discord.hint})` : 'ni nastavljen — sporočila se ne pošiljajo';
+    const saveUrl = async v => { await api('PUT', '/api/discord', { url: v }); reload(); };
+    return [
+      el('h2', {}, 'Discord'),
+      el('p', {}, `Vsak dan ob izbrani uri se na Discord pošljejo predstavitve tistega dne (dan iz Dnevi predstavitev) s predvidenimi dijaki. ` +
+        'Nepotrjene (stanje ni Potrjeno ali Opravljeno) so oranžne in označene ⚠️ NEPOTRJENO. Na dan brez predstavitev se ne pošlje nič.'),
+      el('p', {}, el('small', {}, 'Webhook naredi v Discordu: Nastavitve kanala → Integracije → Webhooki → Nov webhook → Kopiraj URL. ' +
+        'URL je skrivnost (kdor ga ima, lahko piše v kanal), zato je tu prikazan le njegov konec. Velja za to rundo in se prenese v novo rundo; ' +
+        'če ni vpisan, se uporabi spremenljivka DISCORD_WEBHOOK_URL (Portainer → stack → Environment variables).')),
+      el('p', {}, 'Webhook: ', el('b', {}, current), discord.last_sent ? ` · nazadnje poslano ${discord.last_sent.split('-').reverse().map(Number).join('. ')}` : ''),
+      el('div', { class: 'controls' },
+        el('label', {}, discord.source === 'nastavitve' ? 'Nov webhook URL' : 'Webhook URL', url),
+        el('button', { onclick: () => saveUrl(url.value) }, 'Shrani'),
+        discord.source === 'nastavitve' && el('button', { onclick: () => confirm('Odstranim webhook iz Nastavitev?') && saveUrl('') }, 'Odstrani')),
+      el('div', { class: 'controls' },
+        el('label', {}, 'Čas pošiljanja', time),
+        el('button', { onclick: async () => { await api('PUT', '/api/discord', { time: time.value || '07:00' }); reload(); } }, 'Shrani čas')),
+      el('div', { class: 'controls' },
+        el('label', {}, 'Testno pošlji dan', day),
+        el('button', { onclick: async e => {
+          e.target.disabled = true;
+          try {
+            const r = await api('POST', '/api/discord/test', { day_id: day.value || null, url: url.value || null }, { quiet: true });
+            toast(r.presentations ? `Poslano na Discord: ${r.presentations} predstavitev (${r.unconfirmed} nepotrjenih)` : `Poslano na Discord: ${r.day} ni predstavitev`);
+          } catch { /* toast shown */ } finally { e.target.disabled = false; }
+        } }, 'Pošlji test zdaj')),
+      el('p', {}, el('small', {}, 'Test pošlje sporočilo takoj (označeno kot testno). Če je zgoraj vpisan nov URL, ga test preizkusi, ne da bi ga shranil.')),
+    ];
+  };
+
   // Teachers in as many side-by-side tables as fit the width (top to bottom, then the next column), so the long list
   // needs less scrolling. Split in JS: CSS columns don't break a table in Firefox. No header row: the placeholders say it.
   const teacherRows = meta.teachers.map(t => el('tr', {},
@@ -288,6 +326,7 @@ export default async function pageNastavitve(root) {
     teacherCols,
     emailsImport(),
     ...signatureSection(),
+    ...discordSection(),
     el('h2', {}, 'Dnevi predstavitev'),
     addForm('Nov dan', label => api('POST', '/api/days', { label })),
     el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Dan'), el('th', {}, 'Vrstni red'), el('th'))),
