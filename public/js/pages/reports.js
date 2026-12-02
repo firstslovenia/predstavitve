@@ -101,13 +101,24 @@ export async function pageProfesor(root) {
     });
 }
 
-// Sheet "ProfesorjiZaTepst": teachers to ask for an excuse
+// Sheet "ProfesorjiZaTepst": who to ask for the missing excuses — the teacher of the lesson or the razrednik
 export async function pageManjkajoca(root) {
-  const rows = await get('/api/missing-excuses');
-  root.replaceChildren(el('h2', {}, 'Manjkajoča opravičila'),
-    el('p', {}, 'Profesorji dijakov, ki verjetno lahko predstavljajo (Jaka = 1), a še nimajo opravičila.'),
-    el('table', {},
-      el('thead', {}, el('tr', {}, el('th', {}, 'Profesor'), el('th', {}, 'Dijaki'))),
-      el('tbody', {}, rows.length ? rows.map(r => el('tr', {}, el('td', {}, r.profesor), el('td', {}, r.students)))
-        : el('tr', {}, el('td', { colspan: 2 }, 'Vsa opravičila so urejena.')))));
+  controlled(root, 'Manjkajoča opravičila', 'manjk', { by: 'profesor' },
+    (s, set) => [el('label', { title: 'Komu pisati za opravičilo' }, 'Po', select([['profesor', 'Profesorjih'], ['razrednik', 'Razrednikih']], s.by, set('by')))],
+    async s => {
+      const raz = s.by === 'razrednik';
+      const rows = await get('/api/missing-excuses?' + qs({ by: s.by }));
+      // The name opens Opravičevanje with this teacher, i.e. the table for the e-mail
+      const open = t => e => { e.preventDefault(); setPref('opr.who', raz ? 'Razrednik' : 'Profesor'); setPref('opr.teacher', t); location.hash = '#opravicevanje'; };
+      return [
+        el('p', {}, raz ? 'Razredniki dijakov, ki verjetno lahko predstavljajo (Jaka = 1), a še nimajo opravičila.'
+          : 'Profesorji dijakov, ki verjetno lahko predstavljajo (Jaka = 1), a še nimajo opravičila.'),
+        el('table', {},
+          el('thead', {}, el('tr', {}, el('th', {}, raz ? 'Razrednik' : 'Profesor'), el('th', {}, 'Ur'), el('th', {}, 'Dijaki'))),
+          el('tbody', {}, rows.length ? rows.map(r => el('tr', {},
+            el('td', {}, el('a', { href: '#opravicevanje', title: 'Odpri na strani Opravičevanje', onclick: open(r.teacher) }, r.teacher)),
+            el('td', {}, txt(r.n)), el('td', {}, txt(r.students).split('\n').map(line => el('div', {}, line)))))
+            : el('tr', {}, el('td', { colspan: 3 }, 'Vsa opravičila so urejena.')))),
+      ];
+    });
 }

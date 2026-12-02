@@ -47,13 +47,22 @@ export const teacherSchedule = teacher =>
      FROM v_class WHERE teacher = $1 ORDER BY day_sort, period`, [teacher || '']);
 route('GET', '/api/teacher-schedule', (_, __, query) => teacherSchedule(query.get('teacher')));
 
-// Sheet "ProfesorjiZaTepst" (Manjkajoča opravičila): teachers of students with Jaka = 1 but no excuse yet
-route('GET', '/api/missing-excuses', () =>
-  q(`SELECT profesor, group_concat(name || ' (' || class_code || ', ' || COALESCE(day_label, '?') || ' '
-              || COALESCE(CAST(period AS TEXT), '?') || '. ura)', '; ' ORDER BY day_sort, period) AS students
-     FROM v_presenter
-     WHERE jaka = 1 AND opravicilo IS NOT 1 AND profesor IS NOT NULL
-     GROUP BY profesor ORDER BY profesor`));
+// Sheet "ProfesorjiZaTepst" (Manjkajoča opravičila): students with Jaka = 1 but no excuse yet, grouped by the teacher
+// they have a lesson with at that hour (by = profesor) or by their razrednik (by = razrednik)
+export function missingExcuses(by = 'profesor') {
+  const byRazrednik = by === 'razrednik';
+  const col = byRazrednik ? 'razrednik' : 'profesor';
+  // By razrednik each student also says which lesson they miss and with whom
+  const lesson = byRazrednik
+    ? `|| COALESCE(', ' || subject_at_hour, '') || COALESCE(' pri ' || profesor, '')` : '';
+  return q(`SELECT ${col} AS teacher, count(*) AS n,
+                   group_concat(name || ' (' || class_code || ', ' || COALESCE(day_label, '?') || ' '
+                     || COALESCE(CAST(period AS TEXT), '?') || '. ura' ${lesson} || ')', char(10) ORDER BY day_sort, period, name) AS students
+            FROM v_presenter
+            WHERE jaka = 1 AND opravicilo IS NOT 1 AND ${col} IS NOT NULL
+            GROUP BY ${col} ORDER BY ${col}`);
+}
+route('GET', '/api/missing-excuses', (_, __, query) => missingExcuses(query.get('by') || 'profesor'));
 
 // Minili termini: classes whose chosen slot has ended (day label's date + the period's end time, server's local time)
 export function passedSlots() {

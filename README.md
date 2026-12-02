@@ -68,7 +68,7 @@ public/js/pages/*.js   one module per page
 | Urnik dijaka | UrnikDijaka | `GET /api/student-schedule` |
 | Opravičevanje | UrnikOpravičevanje | `GET /api/excuses` |
 | Urnik profesorja | UrnikProfesorja | `GET /api/teacher-schedule` |
-| Manjkajoča opravičila | ProfesorjiZaTepst | `GET /api/missing-excuses` |
+| Manjkajoča opravičila | ProfesorjiZaTepst | `GET /api/missing-excuses?by=profesor\|razrednik` — students with Jaka = 1 but no excuse, grouped by the lesson's teacher or (Po: Razrednikih) by razrednik, with the lesson and its teacher; a name opens Opravičevanje |
 | Checklist | — | `GET /api/checklist`, `PUT /api/checklist/:category/:teacher`, `DELETE /api/checklist/:category`; ticks in `teacher_check` |
 | Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`, `GET` / `PUT /api/email-signature`, `POST /api/email-signature/preview`; templates in `email_template` |
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
