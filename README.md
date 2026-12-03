@@ -26,13 +26,24 @@ The app's port 3000 is not published.
 1. **Cloudflare → DNS:** an `A` record `DOMAIN` → the server's IP, proxy status **DNS only** (grey cloud).
 2. The network exists: `docker network create proxy` (once per server; the proxy stack uses it too).
 3. **Portainer:** Stacks → Add stack → **Repository**
-   - Repository URL `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/master`, compose path `docker-compose.yml`
+   - Repository URL `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/release`, compose path `docker-compose.yml`
    - Deploy.
 4. **Nginx Proxy Manager → Hosts → Proxy Hosts → Add:** domain `DOMAIN`, scheme `http`, forward host `predstavitve`,
    port `3000`; tab SSL: *Request a new certificate*, *Force SSL*, *HTTP/2*. Then open `https://DOMAIN`.
 5. Update: stack → **Pull and redeploy** (`pull_policy: build` rebuilds from the latest code).
 
 Volume `predstavitve-data` = databases + backups — keep it when redeploying.
+
+**Staging:** `master` is staging, `release` is production. A second stack from `refs/heads/master` with compose path
+`docker-compose.staging.yml` runs container `predstavitve-staging` with its own volume `predstavitve-staging-data`
+(proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there and clear its Discord
+webhook in Nastavitve.
+Staging sets `STAGING=1`, which allows a **simulated date / time**: open the page with `?time=2026-12-03T14:52`
+(e.g. `https://STAGING_DOMAIN/?time=2026-12-03T14:52#minili` or `…/#minili?time=2026-12-03T14:52`). The tab remembers
+it (sessionStorage) until "Nazaj na pravi čas" or an empty `time=`. Every API request from that page sends `X-Sim-Now` and
+the server treats it as "now" (Minili termini and their badge, "danes" in Discord); an orange strip under the header
+shows it, with a link back to the real time. Production ignores the parameter. The daily Discord message, backups and
+other timestamps always use the real time. Locally: `STAGING=1 npm start`.
 The image has no `db/seed.sql`, so the first start is empty: import a `.db` in Nastavitve. It runs as the `node` user and has a health check.
 Locally there is no proxy: use `npm start`.
 
@@ -62,7 +73,7 @@ public/js/pages/*.js   one module per page
 | Page | Spreadsheet sheet | Data |
 |---|---|---|
 | Termini | Profesorji(editstanje) | `class`, `slot_option`; Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
-| Minili termini | — | `GET /api/passed`, `POST /api/classes/:code/done` |
+| Minili termini | — | `GET /api/passed`, `GET /api/current`, `POST /api/classes/:code/done` |
 | Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
 | Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
 | Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) |
@@ -229,6 +240,9 @@ teacher. The database is saved to `data/backups/…-pred-uvozom-rur-*.db` first.
 A presentation appears once its chosen slot has ended: the day label's date (year closest to today) plus the period's end
 time, in the server's local time (`TZ`, Europe/Ljubljana in Docker). **✓ Opravljeno** sets the first stanje marked
 Opravljeno. The nav shows how many still wait.
+
+Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now (period start ≤ now < end):
+as big cards: room (largest), teacher and subject on top, presenters below; class, slot and stanje small. Periods without both times in Nastavitve are never shown as running.
 
 ## Database versions
 

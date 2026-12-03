@@ -1,6 +1,6 @@
 // Nastavitve: rounds, database file, limits, period times, classes, teachers, e-mail signature, Discord, days, stanja
 import { checkbox, el, emailFrame, input, legend, toast } from '../dom.js';
-import { api, clearPref, enc, get, pref, roundHeaders, setPref } from '../api.js';
+import { api, clearPref, enc, get, now, pref, roundHeaders, setPref } from '../api.js';
 import { loadMeta, meta, paintColor } from '../meta.js';
 
 // "G, E, R" / "1-4" / "A-D" → list of values (letters upper-cased)
@@ -264,7 +264,7 @@ export default async function pageNastavitve(root) {
   const discordSection = () => {
     const url = el('input', { class: 'wide', type: 'url', placeholder: 'https://discord.com/api/webhooks/…', autocomplete: 'off' });
     const time = el('input', { type: 'time', value: discord.time });
-    const today = new Date().toLocaleDateString('sv-SE');   // local YYYY-MM-DD
+    const today = now(meta.simulated).toLocaleDateString('sv-SE');   // local YYYY-MM-DD (simulated on staging with ?time=)
     const day = el('select', {}, el('option', { value: '' }, 'danes'),
       discord.days.map(d => el('option', { value: d.id }, d.label + (d.iso === today ? ' (danes)' : ''))));
     const current = discord.source === 'nastavitve' ? `nastavljen tukaj (${discord.hint})`

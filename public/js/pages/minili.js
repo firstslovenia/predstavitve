@@ -4,7 +4,7 @@ import { api, enc, get } from '../api.js';
 import { loadMeta, meta, paintColor, stanjeInfo } from '../meta.js';
 
 export default async function pageMinili(root) {
-  const rows = await get('/api/passed');
+  const [rows, current] = await Promise.all([get('/api/passed'), get('/api/current')]);
   const open = rows.filter(r => !r.done), done = rows.filter(r => r.done);
   const hasDone = meta.stanja.some(s => s.done);
   const when = r => `${r.day_label}, ${r.period}. ura` + (r.start_time ? ` (${r.start_time}–${r.end_time})` : '');
@@ -20,7 +20,23 @@ export default async function pageMinili(root) {
     await loadMeta(); pageMinili(root);
   } }, '✓ Opravljeno');
 
+  // Trenutni termin as big cards: 1 učilnica, 2 profesor, 3 predmet on top, 4 predavatelji below (class, slot, stanje small)
+  const field = (cls, label, value) => el('div', { class: 'now-' + cls }, el('small', {}, label), el('div', {}, value));
+  const nowBlock = [el('h2', {}, 'Trenutno poteka'),
+    current.length
+      ? el('div', { class: 'now-cards' }, current.map(r => {
+          const stanje = el('span', { class: 'now-stanje' }, txt(r.stanje));
+          paintColor(stanje, stanjeInfo(r.stanje)?.color);
+          return el('div', { class: 'now-card' },
+            el('div', { class: 'now-top' },
+              field('room', 'Učilnica', txt(r.room)), field('teacher', 'Profesor', txt(r.teacher)), field('subject', 'Predmet', txt(r.subject))),
+            field('presenters', 'Predavatelji', r.presenters || el('span', { class: 'status' }, 'brez predavateljev')),
+            el('div', { class: 'now-foot' }, `${r.code} · ${when(r)} `, r.stanje ? stanje : ''));
+        }))
+      : el('p', {}, 'Trenutno ne poteka nobena predstavitev.')];
+
   root.replaceChildren(
+    ...nowBlock,
     el('h2', {}, `Minili termini (${open.length})`),
     el('p', {}, 'Predstavitve, katerih izbrani termin je že minil (po koncu ure — čase ur nastaviš v ',
       el('a', { href: '#nastavitve' }, 'Nastavitvah'), '). Ko je predstavitev opravljena, klikni Opravljeno.'),

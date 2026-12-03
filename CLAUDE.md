@@ -48,9 +48,11 @@ public/js/pages/*.js one module per page
 - Every round is its own database; new tables that belong to Nastavitve must also be copied in `createRound` (`src/rounds.js`).
 
 ## Deployment
-- Portainer (environment `local`, id 3) runs stack `predstavitve` from this GitHub repo (`refs/heads/master`,
-  `docker-compose.yml`, `pull_policy: build`). Deploy = push to master, then **Pull and redeploy** in Portainer
-  (or `StackGitRedeploy` via the Portainer MCP with `endpointId: 3`).
+- Branches: `master` = staging, `release` = production (changes reach it through a pull request master → release).
+- Portainer (environment `local`, id 3) runs stack `predstavitve` from this GitHub repo (`refs/heads/release`,
+  `docker-compose.yml`, `pull_policy: build`); staging runs from `refs/heads/master` with `docker-compose.staging.yml`
+  (container `predstavitve-staging`, volume `predstavitve-staging-data`). Deploy = push, then **Pull and redeploy**
+  in Portainer (or `StackGitRedeploy` via the Portainer MCP with `endpointId: 3`).
 - HTTPS comes from Nginx Proxy Manager (stack `proxy`) on the shared external network `proxy`:
   proxy host `urnik.firstslo.si` → `http://predstavitve:3000`. The app publishes no ports.
 - Volume `predstavitve-data` holds all round databases and backups — never delete it. The image has no seed data.

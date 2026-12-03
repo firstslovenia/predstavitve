@@ -2,7 +2,7 @@
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { PORT, PUBLIC_DIR } from './src/config.js';
+import { PORT, PUBLIC_DIR, withSimNow } from './src/config.js';
 import { dispatch } from './src/http.js';
 import { closeRounds, inRound, openRounds } from './src/rounds.js';
 import { startDiscordScheduler } from './src/discord.js';
@@ -26,11 +26,13 @@ async function serveStatic(res, pathname) {
 openRounds();
 startDiscordScheduler();   // daily Discord message with the day's presentations
 
-// /api/… works on the round in the X-Round header (or ?round=, for download links); anything else is a static file
+// /api/… works on the round in the X-Round header (or ?round=, for download links), on staging at the simulated time in
+// X-Sim-Now (or ?time=) when one is set; anything else is a static file
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (!url.pathname.startsWith('/api/')) return serveStatic(res, url.pathname);
-  return inRound(req.headers['x-round'] || url.searchParams.get('round'), () => dispatch(req, res, url));
+  return withSimNow(req.headers['x-sim-now'] || url.searchParams.get('time'),
+    () => inRound(req.headers['x-round'] || url.searchParams.get('round'), () => dispatch(req, res, url)));
 });
 server.listen(PORT, () => console.log(`Predstavitve: http://localhost:${PORT}`));
 

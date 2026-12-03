@@ -1,0 +1,34 @@
+# Staging stack: the same app from the master branch, next to production (release branch, docker-compose.yml).
+# Portainer: Stacks → Add stack → Repository
+#   Repository URL: https://github.com/firstslovenia/predstavitve
+#   Reference:      refs/heads/master
+#   Compose path:   docker-compose.staging.yml
+# Everything that has to be unique on the server differs from production: service / container name (= hostname on
+# the shared "proxy" network, so the reverse proxy never mixes the two up), image tag and data volume.
+#   proxy host STAGING_DOMAIN → http://predstavitve-staging:3000
+# Staging starts empty: import a copy of a production .db in Nastavitve. A copied database keeps its Discord webhook
+# from Nastavitve, so clear it there, or staging posts the daily message to the real channel too.
+services:
+  predstavitve-staging:
+    build: .
+    image: predstavitve-staging:latest
+    pull_policy: build       # rebuild the image on every deploy / "Pull and redeploy"
+    container_name: predstavitve-staging
+    restart: unless-stopped
+    expose:
+      - "3000"               # only reachable through the proxy (no port on the host)
+    environment:
+      TZ: Europe/Ljubljana
+      STAGING: "1"             # allows ?time=2026-12-03T14:52 (simulated date / time) in the page URL
+      DISCORD_WEBHOOK_URL: ""  # no daily Discord message from staging (unless set in Nastavitve)
+    volumes:
+      - predstavitve-staging-data:/app/data   # staging's own databases + backups, never production's
+    networks:
+      - proxy
+
+networks:
+  proxy:
+    external: true
+
+volumes:
+  predstavitve-staging-data:

@@ -64,8 +64,8 @@ export function missingExcuses(by = 'profesor') {
 }
 route('GET', '/api/missing-excuses', (_, __, query) => missingExcuses(query.get('by') || 'profesor'));
 
-// Minili termini: classes whose chosen slot has ended (day label's date + the period's end time, server's local time)
-export function passedSlots() {
+// Classes with a chosen slot whose day label has a date, with the period's times (server's local time)
+function datedSlots() {
   const now = localNow(), today = now.slice(0, 10);
   const times = new Map(q('SELECT period, start_time, end_time FROM period_time').map(t => [t.period, t]));
   const rows = q(`SELECT v.code, v.sort_order, v.day_label, v.day_sort, v.period, v.room, v.subject, v.teacher, v.stanje,
@@ -78,9 +78,21 @@ export function passedSlots() {
     const date = labelToIso(r.day_label, today);
     if (!date) continue;   // a day label without a date
     const t = times.get(r.period) || {};
-    if (`${date}T${t.end_time || '23:59'}` > now) continue;
     out.push({ ...r, date, start_time: t.start_time || null, end_time: t.end_time || null });
   }
-  return out.sort((a, b) => (a.date + (a.start_time || '')).localeCompare(b.date + (b.start_time || '')) || a.sort_order - b.sort_order);
+  return { now, rows: out.sort((a, b) => (a.date + (a.start_time || '')).localeCompare(b.date + (b.start_time || '')) || a.sort_order - b.sort_order) };
+}
+
+// Minili termini: classes whose chosen slot has ended (day label's date + the period's end time)
+export function passedSlots() {
+  const { now, rows } = datedSlots();
+  return rows.filter(r => `${r.date}T${r.end_time || '23:59'}` <= now);
 }
 route('GET', '/api/passed', () => passedSlots());
+
+// Trenutni termin (Minili termini): classes whose slot is running now (start ≤ now < end; needs both period times)
+export function currentSlots() {
+  const { now, rows } = datedSlots();
+  return rows.filter(r => r.start_time && r.end_time && `${r.date}T${r.start_time}` <= now && now < `${r.date}T${r.end_time}`);
+}
+route('GET', '/api/current', () => currentSlots());
