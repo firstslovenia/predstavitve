@@ -85,7 +85,8 @@ function presenterLine(p) {
   return `• ${who} — ${state}${lesson}`;
 }
 
-function embedOf(c, issues) {
+// checked: v.sync.si was read → the title says whether the slot matches it (🔴 + what changed, or ✅)
+function embedOf(c, issues, checked) {
   const confirmed = c.confirmed || c.done;
   const t = c.time?.start_time && c.time?.end_time ? ` (${c.time.start_time}–${c.time.end_time})` : '';
   const where = [c.room && `učilnica ${esc(c.room)}`, c.subject && esc(c.subject), c.teacher && `pri ${esc(c.teacher)}`].filter(Boolean).join(' · ');
@@ -100,7 +101,8 @@ function embedOf(c, issues) {
     ...(issues?.length ? ['', '🔎 **Ne ujema se z v.sync.si**', ...issues.map(i => `• ${esc(i)}`)] : []),
   ].filter(l => l !== null && l !== false && l !== undefined);
   return {
-    title: `${issues?.length ? '🔴 ' : ''}${confirmed ? '' : '⚠️ '}${c.period}. ura${t} · ${c.code}${confirmed ? '' : ' — nepotrjeno'}`.slice(0, 256),
+    title: (`${confirmed ? '' : '⚠️ '}${c.period}. ura${t} · ${c.code}${confirmed ? '' : ' — nepotrjeno'}` +
+      (issues?.length ? ` · 🔴 ${issues.join('; ')}` : checked ? ' · ✅ ujema se z v.sync.si' : '')).slice(0, 256),
     description: lines.join('\n').slice(0, 4000),
     color: issues?.length ? RED : confirmed ? GREEN : ORANGE,   // red: doesn't match v.sync.si
   };
@@ -125,7 +127,7 @@ export function buildMessages(dayLabel, list, { test = false, check } = {}) {
   if (!list.length) return [{ content: `${head}\nTa dan ni načrtovanih predstavitev.`, embeds: [] }];
   const summary = `${list.length} ${list.length === 1 ? 'predstavitev' : list.length === 2 ? 'predstavitvi' : list.length <= 4 ? 'predstavitve' : 'predstavitev'}` +
     (unconfirmed ? `, od tega **${unconfirmed} nepotrjen${unconfirmed === 1 ? 'a' : unconfirmed === 2 ? 'i' : unconfirmed <= 4 ? 'e' : 'ih'}** ⚠️` : ', vse potrjene ✅');
-  const embeds = list.map(c => embedOf(c, check?.issues?.get(c.code)));
+  const embeds = list.map(c => embedOf(c, check?.issues?.get(c.code), !!check && !check.error));
   const out = [];
   let cur = { content: [head, summary, ...checkLines(check)].join('\n').slice(0, 2000), embeds: [] }, size = 0;
   for (const e of embeds) {
