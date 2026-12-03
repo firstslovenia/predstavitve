@@ -3,7 +3,7 @@ import { HttpError, int, required, route, text, updateSql } from '../http.js';
 import { addMissingTeachers, one, q, settings, teacherNames, tx } from '../store.js';
 import { addPresenter, addWilling, moveClassSlot } from '../presenters.js';
 import { backupCurrent } from '../rounds.js';
-import { classHourSlots, classLessons, sameClass } from '../vsync.js';
+import { classHourSlots, classLessons, dayTimetable, sameClass } from '../vsync.js';
 
 // Each class with its status (v_class), all its options and its presenters (v_presenter)
 route('GET', '/api/classes', () => {
@@ -137,6 +137,96 @@ route('POST', '/api/classes/import-rur', async () => {
     return res;
   });
   return { ...out, unknownDays: r.unknownDays, backup };
+});
+
+// ---- Kdo lahko manjka: unconfirmed classes at one hour ----
+// Classes whose stanje is not potrjeno / opravljeno (or has none) count as "unconfirmed".
+const unconfirmedSql = `SELECT v.code, v.stanje, v.chosen_option, v.day_id, v.day_label, v.period, v.room, v.subject, v.teacher
+  FROM v_class_slot v LEFT JOIN stanje s ON s.label = v.stanje
+  WHERE COALESCE(s.confirmed, 0) = 0 AND COALESCE(s.done, 0) = 0`;
+const uniq = a => [...new Set(a.filter(Boolean))];
+// One hour of a class on v.sync.si → { room, subject, teacher, apiTeacher, groups, free }
+function lessonAt(byPeriod, period) {
+  const opts = byPeriod?.get(period)?.lessons || [];
+  if (!opts.length) return { room: null, subject: '/', teacher: null, apiTeacher: null, groups: 0, free: true, opts };
+  const teachers = uniq(opts.map(x => x.teacher || x.apiTeacher));
+  const one1 = opts.length === 1 || teachers.length === 1;
+  return { room: uniq(opts.map(x => x.room)).join(' / ') || null, subject: uniq(opts.map(x => x.subject)).join(' / '),
+    teacher: one1 ? opts[0].teacher : null, apiTeacher: one1 ? opts[0].apiTeacher : null,
+    groups: opts.length > 1 ? opts.length : 0, free: false, opts };
+}
+async function hourTimetable(dayId, period, codes) {
+  const day = one('SELECT id, label FROM day WHERE id = $1', [dayId]);
+  if (!day) throw new HttpError(404, 'Dan ne obstaja');
+  try {
+    const tt = await dayTimetable(day, codes, teacherNames());
+    if (!tt) return { day, error: `Dan "${day.label}" nima datuma, ki bi ga našel na v.sync.si` };
+    return { day, lesson: code => tt.classes.get(code) === null ? null : lessonAt(tt.classes.get(code), period) };
+  } catch (e) { return { day, error: e.message }; }
+}
+
+// GET /api/unconfirmed-at?day_id=&period= — every unconfirmed class with what it has at that hour on v.sync.si
+// (lesson: null = class not on v.sync.si), its current chosen slot and the option already set to this hour (if any)
+route('GET', '/api/unconfirmed-at', async (_, __, query) => {
+  const dayId = int(query.get('day_id')), period = int(query.get('period'));
+  if (dayId === null || period === null) throw new HttpError(400, 'Manjka dan ali ura');
+  const classes = q(unconfirmedSql + ' ORDER BY v.sort_order, v.code');
+  const options = q('SELECT class_code, option_no FROM slot_option WHERE day_id = $1 AND period = $2', [dayId, period]);
+  const filled = q(`SELECT c.code, count(o.option_no) AS used FROM class c
+    LEFT JOIN slot_option o ON o.class_code = c.code AND o.option_no < $1
+      AND NOT (o.day_id IS NULL AND o.period IS NULL AND o.room IS NULL AND o.subject IS NULL AND o.teacher IS NULL)
+    GROUP BY c.code`, [settings().max_alternatives + 1]);
+  const n = settings().max_alternatives + 1;
+  const tt = classes.length ? await hourTimetable(dayId, period, classes.map(c => c.code)) : {};
+  return {
+    error: tt.error || null,
+    classes: classes.map(c => {
+      const l = tt.lesson ? tt.lesson(c.code) : undefined;
+      if (l) delete l.opts;
+      return { ...c, lesson: l,   // undefined: v.sync.si not read (see error), null: class not on v.sync.si
+        option_here: options.find(o => o.class_code === c.code)?.option_no ?? null,
+        has_empty: (filled.find(f => f.code === c.code)?.used ?? 0) < n };
+    }),
+  };
+});
+
+// POST /api/classes/:code/assign { day_id, period } — make that hour the class's chosen slot: an option already at
+// that hour is chosen, otherwise the first empty option gets the hour (room / subject / teacher from v.sync.si) and is
+// chosen. Presenters follow as on Termini (moved hour: presenters off, students willing then put on).
+route('POST', '/api/classes/:code/assign', async ({ code }, body) => {
+  const dayId = int(body.day_id), period = int(body.period), { max_alternatives, max_periods } = settings();
+  if (dayId === null || period === null) throw new HttpError(400, 'Manjka dan ali ura');
+  if (period < 0 || period > max_periods) throw new HttpError(400, `Ura mora biti med 0 in ${max_periods}`);
+  if (!one('SELECT code FROM class WHERE code = $1', [code])) throw new HttpError(404, 'Oddelek ne obstaja');
+  let opt = one('SELECT option_no FROM slot_option WHERE class_code = $1 AND day_id = $2 AND period = $3 ORDER BY option_no LIMIT 1', [code, dayId, period]);
+  let fill = null, warning = null;
+  if (!opt) {
+    const tt = await hourTimetable(dayId, period, [code]);
+    const l = tt.lesson?.(code);
+    if (tt.error) warning = `Učilnice, predmeta in učitelja ni bilo mogoče prebrati z v.sync.si (${tt.error}).`;
+    else if (l === null) warning = `Oddelka ${code} ni na v.sync.si — učilnico, predmet in učitelja vpiši na Termini.`;
+    fill = l || { room: null, subject: null, teacher: null, opts: [] };
+  }
+  // One transaction (moveClassSlot's): the new option, the chosen option and the presenters
+  let addedTeachers = [], created = false;
+  const { row, willing } = moveClassSlot(code, () => {
+    if (!opt) {
+      const used = q('SELECT * FROM slot_option WHERE class_code = $1', [code]);
+      const isEmpty = i => { const o = used.find(x => x.option_no === i); return !o || [o.day_id, o.period, o.room, o.subject, o.teacher].every(v => v === null); };
+      const no = Array.from({ length: max_alternatives + 1 }, (_, i) => i).find(isEmpty);
+      if (no === undefined) throw new HttpError(400, `${code} nima nobene prazne opcije — sprosti eno na Termini ali povečaj "Največ alternativ" v Nastavitvah`);
+      addedTeachers = addMissingTeachers(fill.opts || []);
+      const teachers = uniq((fill.opts || []).map(x => x.teacher));
+      q(`INSERT INTO slot_option(class_code, option_no, day_id, period, room, subject, teacher) VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (class_code, option_no) DO UPDATE SET day_id = $3, period = $4, room = $5, subject = $6, teacher = $7`,
+        [code, no, dayId, period, fill.room, fill.subject, teachers.length === 1 ? teachers[0] : null]);
+      opt = { option_no: no };
+      created = true;
+    }
+    return one('UPDATE class SET chosen_option = $2 WHERE code = $1 RETURNING *', [code, opt.option_no]);
+  });
+  const out = { ...row, option_no: opt.option_no, created, addedTeachers, willing };
+  return { ...out, warning };
 });
 
 // ---- presenters (their class, razrednik, subject, teacher, Jaka and Opravičilo come from the student — v_presenter) ----

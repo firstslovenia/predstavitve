@@ -1,6 +1,6 @@
 // Nastavitve: rounds, database file, limits, period times, classes, teachers, e-mail signature, Discord, days, stanja
 import { checkbox, el, emailFrame, input, legend, toast } from '../dom.js';
-import { api, clearPref, enc, get, now, pref, roundHeaders, setPref } from '../api.js';
+import { api, clearPref, enc, get, now, pref, request, setPref } from '../api.js';
 import { loadMeta, meta, paintColor } from '../meta.js';
 
 // "G, E, R" / "1-4" / "A-D" → list of values (letters upper-cased)
@@ -57,8 +57,8 @@ export default async function pageNastavitve(root) {
     if (!f) { toast('Najprej izberi datoteko .db', true); return; }
     if (!confirm(`Uvozim "${f.name}" v rundo "${meta.round.name}"? Vsi podatki te runde bodo zamenjani s podatki iz te datoteke.\nTrenutna baza runde se prej shrani v data/backups/.`)) return;
     toast('Uvažam bazo …');
-    const send = confirmed => fetch('/api/db/import' + (confirmed ? '?confirm=1' : ''),
-      { method: 'POST', headers: { ...roundHeaders(), 'Content-Type': 'application/octet-stream' }, body: f });
+    const send = confirmed => request('/api/db/import' + (confirmed ? '?confirm=1' : ''),
+      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
     let res = await send(false), data = await res.json().catch(() => ({}));
     // a file from another round (or an older one) needs a second yes
     if (res.status === 409 && data.confirm) {

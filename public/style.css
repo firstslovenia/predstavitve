@@ -199,6 +199,8 @@ td input.email { min-width: 16em; }
 .willing-count.none { color: var(--del); font-size: 14px; }
 .willing-panel { position: sticky; top: 70px; flex: 1 1 26em; min-width: min(26em, 100%); max-height: calc(100vh - 90px); overflow: auto; }
 .willing-panel h3 { margin-top: 0; }
+.unconfirmed h4 { margin: 1.2em 0 .3em; }
+.unconfirmed-list button { white-space: nowrap; }
 .willing-heat { background: linear-gradient(90deg, color-mix(in srgb, var(--willing) 12%, transparent), color-mix(in srgb, var(--willing) 60%, transparent)); min-width: 4em; }
 /* Theme "Aurora" (Tema → Aurora): deep night-sky background with violet / cyan / pink northern-light gradients,
    a frosted-glass header and soft neon glows. Only active with html[data-theme="aurora"]. */
