@@ -73,7 +73,7 @@ public/js/pages/*.js   one module per page
 | Page | Spreadsheet sheet | Data |
 |---|---|---|
 | Termini | Profesorji(editstanje) | `class`, `slot_option`; Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
-| Minili termini | — | `GET /api/passed`, `POST /api/classes/:code/done` |
+| Minili termini | — | `GET /api/passed`, `GET /api/current`, `POST /api/classes/:code/done` |
 | Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
 | Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
 | Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) |
@@ -240,6 +240,9 @@ teacher. The database is saved to `data/backups/…-pred-uvozom-rur-*.db` first.
 A presentation appears once its chosen slot has ended: the day label's date (year closest to today) plus the period's end
 time, in the server's local time (`TZ`, Europe/Ljubljana in Docker). **✓ Opravljeno** sets the first stanje marked
 Opravljeno. The nav shows how many still wait.
+
+Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now (period start ≤ now < end):
+room, presenters, teacher, class, subject and slot. Periods without both times in Nastavitve are never shown as running.
 
 ## Database versions
 
