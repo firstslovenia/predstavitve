@@ -99,7 +99,7 @@ dark theme with violet / cyan gradients and glows (kept per browser).
 | Minili termini | — | `GET /api/passed`, `GET /api/current`, `POST /api/classes/:code/done` |
 | Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
 | Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
-| Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) |
+| Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) and the unconfirmed classes (`GET /api/unconfirmed-at`, see below) |
 | Urnik dijaka | UrnikDijaka | `GET /api/student-schedule` |
 | Opravičevanje | UrnikOpravičevanje | `GET /api/excuses` |
 | Urnik profesorja | UrnikProfesorja | `GET /api/teacher-schedule` |
@@ -268,6 +268,16 @@ and teacher. Filled options are never changed and a RUR already in an option is 
 lists classes with no RUR on our days, RURs with no empty option left (raise Največ alternativ) or after the last period,
 and v.sync.si classes missing from Oddelki. A cancelled RUR doesn't count; one split into groups gives `101 / 102` and no
 teacher. The database is saved to `data/backups/…-pred-uvozom-rur-*.db` first.
+
+### Kdo lahko manjka: unconfirmed classes
+
+The panel of a clicked hour also lists every class whose stanje is neither Potrjeno nor Opravljeno (or empty), with what
+it has at that hour on v.sync.si (subject, room, teacher; groups, `prosto`, or "ni na v.sync.si") and its current chosen
+slot (`GET /api/unconfirmed-at?day_id=&period=`; nothing is saved). **Dodeli to uro** (after a confirm that names the class,
+the hour and the current slot) calls `POST /api/classes/:code/assign` `{ day_id, period }`: an option already at that hour
+is chosen, otherwise the hour goes into the class's first empty option (room / subject / teacher from v.sync.si, unknown
+teachers added like on Termini; left empty when v.sync.si can't be read) and that option is chosen. Presenters follow as on
+Termini (presenters off, students willing then put on); the stanje stays. With no empty option the button is disabled.
 
 ### Minili termini
 
