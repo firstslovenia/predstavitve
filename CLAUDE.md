@@ -2,12 +2,15 @@
 
 Webapp for planning the FIRST Slovenia class presentations (which class presents when, who presents, who still needs
 an excuse). It replaced the spreadsheet "Predstavitve po razredih 2026 - december.xlsx". Live at https://urnik.firstslo.si.
-README.md describes the features, pages and API in detail; read it before larger changes.
+README.md is kept short (what the app is, run, deploy, env variables). The detailed feature, page and API reference
+is at the end of this file ("Feature reference"); read it before larger changes and keep it up to date.
 
 ## Working with the user
 - The user writes Slovenian: answer in Slovenian. The UI text is Slovenian; code, comments, commits and README are English.
 - Commit / push only when asked. Commit footer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
-- No pull requests for this project: commit and push straight to `master`.
+- Commit and push straight to `master` (staging), no feature branches. Production gets it through a pull request
+  `master` → `release`; send the user its link.
+- README.md stays short: user-facing basics only. Developer details (pages, API, internals) go in this file.
 - Never commit databases (`data/`, `*.db`) or `db/seed.sql` (the school's real data). Don't put server IPs, passwords
   or personal data in the repo.
 - The user's own dev server may be running on port 3000: test on another port (`PORT=3013 npm start`) and stop only
@@ -32,10 +35,11 @@ src/http.js          route(), dispatch(), HttpError, input converters (text, int
 src/store.js         q() / one() / tx() on the current round's database, settings
 src/presenters.js    adding presenters, "manjkam" (willing students)
 src/vsync.js         v.sync.si timetables (easistent-tt API)
+src/discord.js        daily Discord message with the day's presentations (webhook, scheduler)
 src/timetablecheck.js daily Discord message: the day's slots compared with v.sync.si (only reports)
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
-src/routes/*.js      setup (meta, rounds, Nastavitve), classes, students, reports, checklist, emails
+src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
 db/schema.sql        tables + views (v_class_slot, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
 public/js/main.js    hash router, round switcher, theme
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
@@ -44,10 +48,15 @@ public/js/pages/*.js one module per page
 
 ## Database changes
 - Change `db/schema.sql` and bump `PRAGMA user_version` (now 8).
+- Version history (`DATA_STEPS`): 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice ·
+  4 stanje colours · 5 stanje opravljeno, period times · 6 round_info; "vse ure opravičene" becomes excused presentation
+  hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`).
 - Generic migration (`src/db.js`): old tables are renamed, the schema is recreated, matching columns are copied
   (each table is emptied first, so schema default rows don't clash). Data that must be transformed goes in
   `DATA_STEPS[newVersion]`, which runs when migrating from an older version. A backup goes to `data/backups/` first.
 - Existing production databases must keep working: test the migration on a copy of an older `.db`.
+- Files in `data/`: `predstavitve.db` (first round), `runda-N.db`, `rounds.json`, `backups/`. A new database is created
+  from `db/schema.sql` plus `db/seed.sql` if it exists (not in git, not in the image).
 - Every round is its own database; new tables that belong to Nastavitve must also be copied in `createRound` (`src/rounds.js`).
 
 ## Deployment
@@ -62,3 +71,218 @@ public/js/pages/*.js one module per page
 - Other stacks on the same server (fsdb, wud, adminer, proxy) are not part of this repo. When editing a Portainer
   stack that has stack env variables, don't use StackUpdate through the API (it drops env values the MCP can't read):
   give the user the change to paste in the Portainer editor.
+
+### Staging details
+- `STAGING=1` (set by `docker-compose.staging.yml`; locally `STAGING=1 npm start`).
+- Discord: staging never uses the webhook stored in a database, only its own `DISCORD_WEBHOOK_URL` stack variable
+  (Nastavitve can't set one there, a stored one is ignored and can only be removed); messages are marked `[STAGING]`.
+- Header shows a red **STAGING** with the commit it runs from (linked to GitHub): the Docker build asks GitHub for
+  the head of `COMMIT_REF` (`master` on staging) and saves it as `commit.json` (Portainer's clone has no `.git`, the
+  host no git); locally it is read from `.git`, or set env `GIT_COMMIT`.
+- **Simulated date / time**: open the page with `?time=2026-12-03T14:52` (e.g. `https://STAGING_DOMAIN/?time=2026-12-03T14:52#minili`
+  or `…/#minili?time=2026-12-03T14:52`). The tab remembers it (sessionStorage) until "Nazaj na pravi čas" or an empty
+  `time=`. Every API request from that page sends `X-Sim-Now` and the server treats it as "now" (Minili termini and their
+  badge, "danes" in Discord); an orange strip under the header shows it, with a link back to the real time. Production
+  ignores the parameter. The daily Discord message, backups and other timestamps always use the real time.
+- The image runs as the `node` user and has a health check. Import a copy of a production `.db` on staging to test.
+
+## Feature reference
+
+Theme (header **Tema**): Samodejno follows the system's light / dark setting; Svetla / Temna override it, Aurora is a
+dark theme with violet / cyan gradients and glows (kept per browser).
+
+### Pages
+
+| Page | Spreadsheet sheet | Data |
+|---|---|---|
+| Termini | Profesorji(editstanje) | `class`, `slot_option`; Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
+| Minili termini | — | `GET /api/passed`, `GET /api/current`, `POST /api/classes/:code/done` |
+| Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
+| Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
+| Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) |
+| Urnik dijaka | UrnikDijaka | `GET /api/student-schedule` |
+| Opravičevanje | UrnikOpravičevanje | `GET /api/excuses` |
+| Urnik profesorja | UrnikProfesorja | `GET /api/teacher-schedule` |
+| Manjkajoča opravičila | ProfesorjiZaTepst | `GET /api/missing-excuses?by=profesor\|razrednik` — students with Jaka = 1 but no excuse, grouped by the lesson's teacher or (Po: Razrednikih) by razrednik, with the lesson and its teacher; a name opens Opravičevanje |
+| Checklist | — | `GET /api/checklist`, `PUT /api/checklist/:category/:teacher`, `DELETE /api/checklist/:category`; ticks in `teacher_check` |
+| Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`, `GET` / `PUT /api/email-signature`, `POST /api/email-signature/preview`; templates in `email_template` |
+| Dijaki | — | `student`, `student_lesson` (each student's timetable) |
+| Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting` (incl. Discord), `period_time`, `class`, `teacher`, `day`, `stanje` |
+
+**Opravičevanje** and **Urnik profesorja**: ✕ at the end of a row hides it from view only, to copy the table without
+some rows (nothing is saved; the rows come back with **Prikaži skrite vrstice**, a reload or another choice above).
+Both tables show only the columns needed to write the e-mail (Opravičevanje: Ime Priimek, Oddelek, Dan, Ura, Predmet;
+Urnik profesorja: Oddelek, Dan, Ura, Predmet). The rest is still on the page: in Opravičevanje the priority is the row
+colour and the presentation's class, number of presenters and the other teacher are in the row's tooltip; in Urnik
+profesorja the status is the Oddelek cell's colour, and stanje / status / room are in its tooltip.
+
+Copying works like Google Sheets. **Kopiraj tabelo** copies the header and the visible rows; a selection inside the table
++ Ctrl+C copies the cells it covers (the rows it touches × the columns from its leftmost to its rightmost cell; one cell
+is copied as plain text). The clipboard gets a bare HTML table (1px black borders, bold header, no page colours) and the
+same cells as tab-separated text, so it pastes cleanly into Gmail and other mail (no empty line above), Sheets, Excel and
+Docs. The ✕ column is never copied, and the Ura column is copied as `3. (09:10–09:55)`. A selection that also covers
+other page content is copied by the browser, without the ✕ column.
+
+### Checklist (profesorji)
+
+Three lists of teachers to write to, each teacher with a tick (e.g. "the e-mail is sent"). Only presentations with a chosen
+slot (day + period) count:
+
+- **Profesorji, pri katerih bodo predstavitve** (`predstavitve`): the teacher of the chosen slot (Termini). Link: Urnik profesorja.
+- **Razredniki dijakov, ki predstavljajo** (`razredniki`): razredniki of the presenters. Link: Opravičevanje (Razrednik).
+- **Profesorji, pri katerih imajo dijaki takrat uro** (`ure`): the teacher a presenter has a lesson with at the presentation's
+  hour (Dijaki timetables). Link: Opravičevanje (Profesor).
+
+Razredniki and lesson teachers follow Opravičevanje (Vsi = Da): a presenter with a free hour needs no excuse and a lesson that
+is the presentation itself is skipped, so each teacher's link opens a non-empty table for the e-mail. Each row lists why
+(class, day, period, subject, student). **Kopiraj imena** copies the names (unticked or all, one per line or comma-separated);
+**Skrij odkljukane** hides ticked rows; **Ponastavi kljukice** unticks the whole category. Ticks are stored per round in
+`teacher_check` (shared by all browsers; a new round starts empty; renaming / deleting a teacher carries over).
+
+### Emaili
+
+Templates for the three e-mails, filled in per teacher with the table the e-mail needs:
+
+- **Prošnja za predstavitev pri uri** (`predstavitev`): teachers whose lesson a presentation is held in; the table of Urnik profesorja.
+- **Prošnja razredniku za opravičilo** (`razrednik`): razredniki of the presenters; the table of Opravičevanje (Who? = Razrednik).
+- **Prošnja profesorju, ki dijaka uči, za opravičilo** (`profesor`): the teacher a presenter has a lesson with at that hour;
+  the table of Opravičevanje (Who? = Profesor).
+
+Each template has a subject and a body (plain text, one paragraph per line) with placeholders `{profesor}` (the recipient),
+`{od}` / `{do}` (the first / last day in Nastavitve → Dnevi, e.g. `2. 12.`) and `{tabela}` (the table; appended at the end
+when missing). **Shrani predlogo** stores it per round in `email_template` (copied to a new round); **Ponastavi na
+privzeto** deletes the row, so the built-in text (`src/routes/emails.js`) is used again. The preview shows one teacher's
+e-mail with the unsaved text; **Kopiraj email** copies it as HTML (each line a `<div>`, the table as in Kopiraj tabelo) +
+plain text, for Gmail. **Poslano (Checklist)** ticks the teacher in the matching Checklist category; the Checklist has an
+**Email** link per teacher.
+
+**Vsi emaili za Thunderbird** downloads one draft per teacher and kind with a non-empty table (optionally skipping teachers
+ticked in the Checklist): a `.zip` with a folder per kind and one `.eml` per teacher, or one `.mbox`. The drafts are
+`multipart/alternative` (text + HTML) with `X-Mozilla-Draft-Info` and `X-Unsent: 1`; To is the teacher's e-mail
+(Nastavitve → Profesorji, empty when unknown) and From the optional **Pošiljatelj** (`setting.email_from`). In Thunderbird,
+drag the `.eml` files into Osnutki (Drafts) and double-click one to edit and send it; the `.mbox` imports with
+ImportExportTools NG. The zip is written without compression and without dependencies (`zlib.crc32`).
+
+**Email podpis** (Nastavitve) is added to every e-mail of the page (preview, Kopiraj email, `.eml` / `.mbox`), on the line
+after the body. It is plain text (each line kept) or HTML, stored as written in `setting.email_signature` (per round,
+copied to a new round). A box under the field takes pasted formatted text (e.g. a signature copied from Gmail) as HTML.
+Every use goes through `src/sanitize.js`: an allowlist of formatting / table tags and attributes, links only http(s) /
+mailto / tel, images only http(s) / `data:image`, no scripts, styles, frames, forms, `on…` attributes or CSS `url()`;
+unclosed tags are closed. Nastavitve lists what was removed. The text parts get a plain-text version of it. Previews of
+e-mails are shown in a sandboxed iframe (no scripts, none of the page's styles), as a mail client shows them.
+
+Teachers' e-mails are edited in Nastavitve → Profesorji, or pasted many at once (**Vnesi emaile več profesorjev naenkrat**,
+`POST /api/teachers/emails`: one teacher per line, any format with the address in it; name word order, letter case and
+šumniki don't matter).
+
+### Discord
+
+Every morning at **Čas pošiljanja** (Nastavitve → Discord, default 07:00 in the server's `TZ`) each round posts that day's
+presentations to a Discord webhook: one embed per presentation (period and time, class, room, subject, teacher, stanje)
+with its presenters (oddelek, whether they are excused / probably can / the teacher doesn't know, the lesson they miss)
+and the status. A presentation whose stanje is not Potrjeno or Opravljeno is orange and marked **⚠️ NEPOTRJENO**.
+"Today" is the day in Dnevi predstavitev whose label's date is today; nothing is posted on a day without presentations.
+A server that starts up to 3 hours after the time still sends that morning's message; `setting.discord_last_sent` keeps
+it from being sent twice, and a failed send is retried every 10 minutes within that window.
+
+Before posting, the day's presentations are checked against v.sync.si (`src/timetablecheck.js`): for each planned slot
+the class's lesson at that period on that day is compared with the slot's room, subject and teacher. The message says
+whether everything matches and, in the presentation's embed title (then red, else "✅ ujema se z v.sync.si") and body, what changed: the lesson was cancelled (and
+where the subject is that day now), no lesson at that hour, a planned free hour now has a lesson, another subject or
+room, and **nadomeščanje** (another teacher than planned, or a lesson v.sync.si flags as a substitution). Bell times of
+the day's periods that differ from Nastavitve are listed too. The check only reports: nothing in the database changes.
+If v.sync.si can't be reached, the message is still sent with a note. **Preveri z v.sync.si** (`GET /api/discord/check?day_id=`)
+shows the same check in Nastavitve without posting anything.
+
+The webhook URL is `setting.discord_webhook` (per round, copied to a new round) or, when that is empty, the
+`DISCORD_WEBHOOK_URL` environment variable (docker-compose passes it from a Portainer stack variable). On staging
+(`STAGING=1`) only the environment variable is used (Nastavitve can't set one there, a stored one is ignored and can only
+be removed), so an imported production database never posts to the real channel; staging messages say `[STAGING]`. Only
+`https://discord.com/api/webhooks/…` URLs are accepted, and pages see just the end of it (`GET /api/discord`).
+**Pošlji test zdaj** (`POST /api/discord/test`, `{ day_id, url }`) posts a chosen day right away, marked as a test; a URL
+typed in the field is tried without saving it. `PUT /api/discord` saves `{ url, time }`.
+
+### Rounds (runde)
+
+Each round (e.g. December 2026, Marec 2027) is its own database. The header's **Runda** picks it (kept per browser) and
+every request sends it as `X-Round`; without it the server uses the newest round.
+
+- **Ustvari novo rundo** copies everything from Nastavitve of the current round (settings, period times, stanja, teachers with e-mails, e-mail templates,
+  days, classes); classes start at the first stanje with no slots or presenters. "prenesi tudi dijake" also copies the
+  students (name, oddelek, razrednik) without timetables.
+- Deleting a round keeps its database in `data/backups/runda-…-izbrisana-*.db`.
+- **Prenesi kopijo baze / Uvozi bazo** work on the current round. An imported file is checked (SQLite, integrity, tables of
+  this app), migrated, and the current database is saved to `data/backups/` first. Each database knows its round
+  (`round_info`): a file from another round, or an older one without that, needs a second confirmation.
+
+### Nastavitve
+
+- **Omejitve** — max periods per day (1–20), alternatives besides the primary option (0–10), presenters per class (1–20).
+  A limit can't go below what is in use (the error says which class).
+- **Časi ur** — start / end of every period. Defaults are the school's bell times (1. ura 07:30–08:15 … 14. ura 18:50–19:35);
+  **Preberi čase z v.sync.si** reads them again. The times are shown under the period numbers in the timetables (Urnik,
+  Urnik dijaka, Dijaki) and in the Ura column of Opravičevanje and Urnik profesorja.
+- **Oddelki** — add / rename / delete (several at once), and a generator for letter + number + letter,
+  e.g. `G, E, R` × `1-4` × `A-D` → G1A … R4D (existing ones skipped; the preview marks them green, new ones red).
+- **Stanja** — colour (the Stanje cell on Termini), **Potrjeno** (chosen option bold), **Opravljeno** (set by the Opravljeno
+  button). Defaults: dobil dovoljenje and opravili predstavitev are potrjeno, opravili predstavitev is opravljeno.
+
+### Student timetables (Dijaki)
+
+Every hour holds subject, teacher, **J** (Jaka: 1 = verjetno lahko, 0 = profesor ni obveščen), **opr.** (Opravičilo) and
+**manjkam**, and shows that hour's presentations (▶ code = the student presents it, plain code = another presentation then).
+`PATCH /api/students/:name/hours/:day/:period` changes any of these.
+
+- **Import from v.sync.si** (one student or all): the class's lessons on our days replace the imported hours. Day labels
+  like `SREDA 2. 12.` become dates in the right school week; substitutions count, cancelled lessons are free. Teachers are
+  matched by first initial + surname; unknown ones are added under their short name (rename them in Nastavitve).
+  After an import an empty hour is free (`/`).
+- **Razrednik** is detected automatically: the teacher who holds the class's razredna ura (RUR) on v.sync.si (most often
+  over the current week, the weeks around it and the weeks of our days, so a substitute is outvoted; cancelled RUR don't
+  count). Adding a student with an empty Razrednik, changing their Oddelek and importing a timetable fill it — adding and
+  changing the class use our own data first (classmates' razrednik when they all agree, then RUR in imported timetables)
+  and ask v.sync.si only for an unknown class. A new class replaces the razrednik only when it was empty or the old
+  class's razrednik. **Zaznaj razrednike** (`POST /api/students/razredniki`, `{ overwrite }`) fills every empty one,
+  lists those that differ and offers to replace them; a razrednik typed by hand is otherwise never changed. A teacher
+  missing from Profesorji is added under the API's short name. Under the Razrednik field, *RUR v urniku: X* shows who
+  teaches RUR in the class's imported timetable when that is someone else (could be a substitute) — **uporabi** takes it.
+- **Parallel groups** are peach until chosen — per hour: a group, `nič — prosto` (in none: a free hour, no excuse needed)
+  or `— izberi skupino —` (not chosen; listed as `A / B` with no teacher). Any subject / teacher can be typed instead.
+  Hours set by hand are kept on the next import; J, opr. and manjkam are kept on import and copy.
+- **Opraviči ure predstavitev** sets Opravičilo = 1 in the hours of all the student's presentations.
+  A free hour counts as Jaka = 1 and Opravičilo = 1.
+- **manjkam** (pripravljen manjkati) puts the student on every presentation held in that hour (filling an empty presenter
+  row first; full classes are reported); unticking takes them off. When a class moves to another hour (its chosen option
+  changes, or the day / period of the chosen option), all its presenters are taken off and the students willing to miss
+  the new hour are put on (the toast lists who was removed and added). Other edits put the willing students of the
+  class's hour on that class only, so a presenter removed by hand is not put back.
+
+### Termini: fill from the timetable
+
+Choosing an option's day and hour fills Učilnica, Predmet to uro and Učitelj from the class's timetable on v.sync.si
+(↻ reads it again). Parallel groups give e.g. `RAOSv / PRAPv` with no teacher; a free hour gives `/`.
+
+**Vnesi razredne ure (RUR) z v.sync.si** (`POST /api/classes/import-rur`) looks up the razredna ura (subject `RUR`) of every
+class on our days and writes each one into the class's first empty option (primarna, then alternative 1, 2 …), with room
+and teacher. Filled options are never changed and a RUR already in an option is skipped, so it can be run again. The report
+lists classes with no RUR on our days, RURs with no empty option left (raise Največ alternativ) or after the last period,
+and v.sync.si classes missing from Oddelki. A cancelled RUR doesn't count; one split into groups gives `101 / 102` and no
+teacher. The database is saved to `data/backups/…-pred-uvozom-rur-*.db` first.
+
+### Minili termini
+
+A presentation appears once its chosen slot has ended: the day label's date (year closest to today) plus the period's end
+time, in the server's local time (`TZ`, Europe/Ljubljana in Docker). **✓ Opravljeno** sets the first stanje marked
+Opravljeno. The nav shows how many still wait.
+
+Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now (period start ≤ now < end):
+as big cards: room (largest), teacher and subject on top, presenters below; class, slot and stanje small. Periods without both times in Nastavitve are never shown as running.
+
+### Differences from the spreadsheet
+
+- Presenters are picked from the Dijaki list; their Oddelek, Razrednik, Predmet to uro and Profesor come from the student's
+  timetable at the presentation's hour (`v_presenter`).
+- Presenters and alternatives per class are configurable (the sheet had 4 and 3), and every alternative works when chosen.
+- Status: Ni problemov / Samo en predavatelj (, več mogoče) / Noben predavatelj ni zagotovo / Ni predavateljev
+  (no "Lahko Jaka pride?").
+- Teacher names must exist in the Profesorji list (enforced; duplicates are rejected).
