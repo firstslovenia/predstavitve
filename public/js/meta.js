@@ -1,6 +1,6 @@
 // Shared page data (round, days, teachers, stanja, …) and the colours / grids several pages use
 import { el, toast } from './dom.js';
-import { get, setPref } from './api.js';
+import { get, setPref, simTime } from './api.js';
 
 export let meta = { settings: { max_periods: 14, max_alternatives: 3, max_presenters: 4 }, days: [], teachers: [], students: [], stanja: [], period_times: [], rounds: [] };
 
@@ -11,7 +11,23 @@ export async function loadMeta() {
   document.title = `Predstavitve — ${meta.round.name}`;
   document.getElementById('teachers').replaceChildren(...meta.teachers.map(t => el('option', { value: t })));
   document.getElementById('round').replaceChildren(...meta.rounds.map(r => el('option', { value: r.id, selected: r.id === meta.round.id }, r.name)));
+  simBanner();
   document.querySelector('nav a[href="#minili"]')?.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
+}
+
+// Staging: a strip under the header while ?time= simulates a date / time, with a link back to the real time
+function simBanner() {
+  const bar = document.getElementById('sim');
+  const real = location.pathname + location.hash;
+  if (meta.simulated) {
+    const d = new Date(meta.now);
+    bar.replaceChildren(`⏱ Simuliran čas: ${d.toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' })} ob ${meta.now.slice(11)} — `,
+      'Minili termini, »danes« in ostalo delujejo, kot da je zdaj ta čas (samo na tej povezavi; Discord ob uri pošilja po pravem času). ',
+      el('a', { href: real }, 'Nazaj na pravi čas'));
+  } else if (simTime && meta.staging) {
+    bar.replaceChildren(`⚠ Neveljaven ?time=${simTime} — uporabi obliko 2026-12-03T14:52. Velja pravi čas. `, el('a', { href: real }, 'Odstrani'));
+  }
+  bar.hidden = !meta.simulated && !(simTime && meta.staging);
 }
 
 export const periods = () => Array.from({ length: meta.settings.max_periods }, (_, i) => i + 1);

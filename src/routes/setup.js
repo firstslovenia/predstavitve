@@ -5,7 +5,7 @@ import { createRound, currentRound, deleteRound, exportCurrent, importCurrent, l
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
 import { checkWebhook, daysWithDates, discordConfig, saveDiscordConfig, sendDay, webhookUrl } from '../discord.js';
-import { localNow } from '../config.js';
+import { STAGING, localNow, simNow } from '../config.js';
 
 // Everything the pages need for their dropdowns and headers
 route('GET', '/api/meta', () => ({
@@ -19,6 +19,9 @@ route('GET', '/api/meta', () => ({
   stanja: q('SELECT label, color, confirmed, done FROM stanje ORDER BY sort_order, label'),
   period_times: q('SELECT period, start_time, end_time FROM period_time ORDER BY period'),
   n_passed: passedSlots().filter(c => !c.done).length,
+  now: localNow(),        // the time the server worked with ("YYYY-MM-DDTHH:MM")
+  staging: STAGING,
+  simulated: !!simNow(),  // staging only: this page simulates a time (?time= → X-Sim-Now)
 }));
 
 // ---- rounds ----

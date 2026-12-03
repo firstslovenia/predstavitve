@@ -2,7 +2,7 @@
 // and their presenters to a Discord webhook. Unconfirmed presentations (stanje not potrjeno / opravljeno) are listed
 // too, marked NEPOTRJENO. The webhook URL is Nastavitve's (setting.discord_webhook, per round), else the
 // DISCORD_WEBHOOK_URL environment variable. Nothing is posted on a day without presentations.
-import { localNow } from './config.js';
+import { localNow, realNow } from './config.js';
 import { HttpError, hhmm } from './http.js';
 import { inRound, listRounds } from './rounds.js';
 import { one, q } from './store.js';
@@ -155,8 +155,9 @@ const minutes = hm => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 const failedAt = new Map();   // round id → time of the last failed send
 const busy = new Set();
 
+// Always the real time: a simulated time (staging ?time=) never posts to Discord
 async function tick(roundId) {
-  const now = localNow(), today = now.slice(0, 10), late = minutes(now.slice(11)) - minutes(sendTime());
+  const now = realNow(), today = now.slice(0, 10), late = minutes(now.slice(11)) - minutes(sendTime());
   if (late < 0 || late > WINDOW_MIN || getSetting('discord_last_sent') === today) return;
   const url = webhookUrl();
   if (!url || Date.now() - (failedAt.get(roundId) || 0) < RETRY_MS) return;

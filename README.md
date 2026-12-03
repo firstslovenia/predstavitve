@@ -38,6 +38,11 @@ Volume `predstavitve-data` = databases + backups — keep it when redeploying.
 `docker-compose.staging.yml` runs container `predstavitve-staging` with its own volume `predstavitve-staging-data`
 (proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there and clear its Discord
 webhook in Nastavitve.
+Staging sets `STAGING=1`, which allows a **simulated date / time**: open the page with `?time=2026-12-03T14:52`
+(e.g. `https://STAGING_DOMAIN/?time=2026-12-03T14:52#minili`). Every API request from that page sends `X-Sim-Now` and
+the server treats it as "now" (Minili termini and their badge, "danes" in Discord); an orange strip under the header
+shows it, with a link back to the real time. Production ignores the parameter. The daily Discord message, backups and
+other timestamps always use the real time. Locally: `STAGING=1 npm start`.
 The image has no `db/seed.sql`, so the first start is empty: import a `.db` in Nastavitve. It runs as the `node` user and has a health check.
 Locally there is no proxy: use `npm start`.
 

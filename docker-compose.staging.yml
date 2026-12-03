@@ -19,6 +19,7 @@ services:
       - "3000"               # only reachable through the proxy (no port on the host)
     environment:
       TZ: Europe/Ljubljana
+      STAGING: "1"             # allows ?time=2026-12-03T14:52 (simulated date / time) in the page URL
       DISCORD_WEBHOOK_URL: ""  # no daily Discord message from staging (unless set in Nastavitve)
     volumes:
       - predstavitve-staging-data:/app/data   # staging's own databases + backups, never production's
