@@ -1,7 +1,7 @@
 // Emaili: e-mail templates for the three kinds of requests, a preview per teacher (copy into Gmail), and all e-mails as
 // Thunderbird drafts (.zip of .eml files or one .mbox)
 import { checkbox, copyRich, el, emailFrame, select, toast } from '../dom.js';
-import { api, enc, get, pref, qs, roundHeaders, setPref } from '../api.js';
+import { api, enc, get, pref, qs, request, setPref } from '../api.js';
 
 const PLACEHOLDERS = [
   ['{profesor}', 'ime in priimek prejemnika'],
@@ -18,7 +18,7 @@ const LINKS = {
 
 // A file from the API (round header, errors as a toast) saved under the server's file name
 async function download(url) {
-  const res = await fetch(url, { headers: roundHeaders() });
+  const res = await request(url);
   if (!res.ok) { const j = await res.json().catch(() => ({})); toast(j.error || `Napaka ${res.status}`, true); return false; }
   const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '')?.[1] || 'emaili';
   const a = el('a', { href: URL.createObjectURL(await res.blob()), download: name });

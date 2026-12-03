@@ -84,6 +84,9 @@ public/js/pages/*.js one module per page
   `time=`. Every API request from that page sends `X-Sim-Now` and the server treats it as "now" (Minili termini and their
   badge, "danes" in Discord); an orange strip under the header shows it, with a link back to the real time. Production
   ignores the parameter. The daily Discord message, backups and other timestamps always use the real time.
+- Behind Basic Auth the site may be opened as `https://user:password@host/`: fetch() refuses relative URLs in such a
+  page, so every request goes through `request()` (`public/js/api.js`): an absolute URL on `location.origin` plus the
+  login as an `Authorization` header. Use `request()` / `api()` for new requests, never a bare `fetch('/api/…')`.
 - The image runs as the `node` user and has a health check. Import a copy of a production `.db` on staging to test.
 
 ## Feature reference

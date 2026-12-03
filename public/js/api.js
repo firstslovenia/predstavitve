@@ -38,9 +38,20 @@ export const now = (simulated = true) => (simulated && simTime() ? new Date(simT
 // at the simulated time when the page has ?time=
 export const roundHeaders = () => ({ ...(pref('round', '') ? { 'X-Round': pref('round', '') } : {}), ...(simTime() ? { 'X-Sim-Now': simTime() } : {}) });
 
+// Opened as https://user:password@host/ (e.g. staging behind Basic Auth), fetch() refuses relative URLs, since they would
+// inherit those credentials ("… is an url with embedded credentials"), and the address bar can't drop them. So requests
+// go to location.origin (never has them), with the same login as an Authorization header.
+const page = new URL(location.href);
+const login = page.username || page.password
+  ? { Authorization: 'Basic ' + btoa(String.fromCharCode(...new TextEncoder().encode(`${decodeURIComponent(page.username)}:${decodeURIComponent(page.password)}`))) }
+  : {};
+// fetch() for our server: the selected round, the simulated time and the login above are sent with every request
+export const request = (url, init = {}) =>
+  fetch(new URL(url, location.origin + location.pathname), { ...init, headers: { ...login, ...roundHeaders(), ...init.headers } });
+
 // JSON request; an error shows a toast and throws, a change shows "Shranjeno" (unless quiet)
 export async function api(method, url, body, { quiet = false } = {}) {
-  const res = await fetch(url, { method, headers: { ...roundHeaders(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+  const res = await request(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); throw new Error(data.error); }
