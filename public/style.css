@@ -31,6 +31,11 @@ html[data-theme="dark"] {
 body { font-family: system-ui, sans-serif; font-size: 14px; margin: 0; color: var(--fg); background: var(--bg); }
 a { color: var(--link); }
 header { background: var(--header); border-bottom: 1px solid var(--line); padding: 6px 12px; position: sticky; top: 0; z-index: 2; }
+/* Wide tables make the page scroll sideways, but the header is only as wide as the window: a 1px strip at its
+   right edge paints the header colour and bottom line further right (a border-image outset adds no scroll width;
+   border-style is needed or Chrome skips the border image). */
+header::after { content: ""; position: absolute; top: 0; bottom: -1px; right: 0; width: 1px; border: 0 solid;
+  border-image: linear-gradient(to top, var(--header-line, var(--line)) 1px, var(--header) 1px) 0 fill / 0 / 0 20000px 0 0; }
 h1 { font-size: 18px; margin: 0 0 4px; }
 h1 .round, h1 .theme { font-size: 13px; font-weight: normal; margin-left: 12px; }
 h1 .round select, h1 .theme select { font-size: 13px; }
@@ -218,6 +223,7 @@ html[data-theme="aurora"] header {
   border-bottom: 1px solid transparent;
   border-image: var(--grad) 1;
   box-shadow: 0 6px 30px rgba(10, 6, 40, .55);
+  --header-line: #f472b6; /* the end colour of the gradient bottom line */
 }
 html[data-theme="aurora"] h1 {
   background: linear-gradient(90deg, #c4b5fd 0, #67e8f9 130px, #f9a8d4 230px); -webkit-background-clip: text; background-clip: text;
