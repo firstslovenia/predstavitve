@@ -165,7 +165,7 @@ it from being sent twice, and a failed send is retried every 10 minutes within t
 
 Before posting, the day's presentations are checked against v.sync.si (`src/timetablecheck.js`): for each planned slot
 the class's lesson at that period on that day is compared with the slot's room, subject and teacher. The message says
-whether everything matches and, in the presentation's embed (then orange), what changed: the lesson was cancelled (and
+whether everything matches and, in the presentation's embed (then red), what changed: the lesson was cancelled (and
 where the subject is that day now), no lesson at that hour, a planned free hour now has a lesson, another subject or
 room, and **nadomeščanje** (another teacher than planned, or a lesson v.sync.si flags as a substitution). Bell times of
 the day's periods that differ from Nastavitve are listed too. The check only reports: nothing in the database changes.

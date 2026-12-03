@@ -72,7 +72,7 @@ export function presentationsOn(dayId) {
 
 // ---- the message ----
 const esc = s => String(s ?? '').replace(/([\\*_~`|>[\]])/g, '\\$1').replace(/@/g, '@\u200b');
-const GREEN = 0x2ecc71, ORANGE = 0xe67e22;
+const GREEN = 0x2ecc71, ORANGE = 0xe67e22, RED = 0xe74c3c;
 
 function presenterLine(p) {
   const who = `${esc(p.name)}${p.student_class ? ` (${esc(p.student_class)})` : ''}`;
@@ -100,9 +100,9 @@ function embedOf(c, issues) {
     ...(issues?.length ? ['', '🔎 **Ne ujema se z v.sync.si**', ...issues.map(i => `• ${esc(i)}`)] : []),
   ].filter(l => l !== null && l !== false && l !== undefined);
   return {
-    title: `${confirmed ? '' : '⚠️ '}${c.period}. ura${t} · ${c.code}${confirmed ? '' : ' — nepotrjeno'}`.slice(0, 256),
+    title: `${issues?.length ? '🔴 ' : ''}${confirmed ? '' : '⚠️ '}${c.period}. ura${t} · ${c.code}${confirmed ? '' : ' — nepotrjeno'}`.slice(0, 256),
     description: lines.join('\n').slice(0, 4000),
-    color: confirmed && !issues?.length ? GREEN : ORANGE,
+    color: issues?.length ? RED : confirmed ? GREEN : ORANGE,   // red: doesn't match v.sync.si
   };
 }
 
