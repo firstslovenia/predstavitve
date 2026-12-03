@@ -51,6 +51,7 @@ main { padding: 12px; }
   border-image: linear-gradient(var(--orange), var(--orange)) 0 fill / 0 / 0 20000px 0 0; }
 /* staging (STAGING=1): red label next to the title */
 #staging { margin-left: 12px; color: #ff3b30; font-weight: 800; letter-spacing: .05em; }
+#staging .commit { margin-left: 8px; font: 600 13px ui-monospace, monospace; letter-spacing: 0; color: inherit; }
 /* Minili termini → Trenutno poteka: big cards (1 učilnica, 2 profesor, 3 predmet, 4 predavatelji) */
 .now-cards { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
 .now-card { border: 3px solid var(--link); border-radius: 10px; padding: 10px 16px; background: var(--header); min-width: 22em; max-width: 60em; }
@@ -236,7 +237,7 @@ html[data-theme="aurora"] h1 {
   -webkit-text-fill-color: transparent; letter-spacing: .2px;
 }
 html[data-theme="aurora"] h1 .round, html[data-theme="aurora"] h1 .theme { -webkit-text-fill-color: var(--fg); color: var(--fg); }
-html[data-theme="aurora"] #staging { -webkit-text-fill-color: #ff4d6d; color: #ff4d6d; text-shadow: 0 0 10px rgba(255, 77, 109, .5); }
+html[data-theme="aurora"] #staging, html[data-theme="aurora"] #staging .commit { -webkit-text-fill-color: #ff4d6d; color: #ff4d6d; text-shadow: 0 0 10px rgba(255, 77, 109, .5); }
 html[data-theme="aurora"] h2 {
   background: linear-gradient(90deg, #c4b5fd, #67e8f9); -webkit-background-clip: text; background-clip: text;
   -webkit-text-fill-color: transparent; width: fit-content;

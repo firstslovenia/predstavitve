@@ -39,6 +39,8 @@ Volume `predstavitve-data` = databases + backups — keep it when redeploying.
 (proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there. Staging never uses the
 Discord webhook stored in a database: it posts only to its own `DISCORD_WEBHOOK_URL` stack variable (e.g. a separate
 test channel), and its messages are marked `[STAGING]`.
+The header shows a red **STAGING** with the commit it runs from (linked to GitHub): read from `.git` (the Docker
+image copies `.git/HEAD` and refs when the build context has them, as Portainer's clone does) or env `GIT_COMMIT`.
 Staging sets `STAGING=1`, which allows a **simulated date / time**: open the page with `?time=2026-12-03T14:52`
 (e.g. `https://STAGING_DOMAIN/?time=2026-12-03T14:52#minili` or `…/#minili?time=2026-12-03T14:52`). The tab remembers
 it (sessionStorage) until "Nazaj na pravi čas" or an empty `time=`. Every API request from that page sends `X-Sim-Now` and

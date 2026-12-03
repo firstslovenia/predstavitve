@@ -1,4 +1,7 @@
 .git
+!.git/HEAD
+!.git/refs
+!.git/packed-refs
 .gitignore
 .claude
 node_modules

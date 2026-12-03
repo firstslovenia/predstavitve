@@ -11,7 +11,10 @@ export async function loadMeta() {
   document.title = `${meta.staging ? '[STAGING] ' : ''}Predstavitve — ${meta.round.name}`;
   document.getElementById('teachers').replaceChildren(...meta.teachers.map(t => el('option', { value: t })));
   document.getElementById('round').replaceChildren(...meta.rounds.map(r => el('option', { value: r.id, selected: r.id === meta.round.id }, r.name)));
-  document.getElementById('staging').hidden = !meta.staging;
+  const badge = document.getElementById('staging');
+  badge.hidden = !meta.staging;
+  badge.replaceChildren('STAGING', meta.commit ? el('a', { class: 'commit', href: `https://github.com/firstslovenia/predstavitve/commit/${meta.commit}`,
+    target: '_blank', rel: 'noopener', title: `Commit ${meta.commit}` }, meta.commit.slice(0, 7)) : '');
   simBanner();
   document.querySelector('nav a[href="#minili"]')?.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
 }
