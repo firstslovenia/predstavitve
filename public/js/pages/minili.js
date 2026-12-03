@@ -20,16 +20,19 @@ export default async function pageMinili(root) {
     await loadMeta(); pageMinili(root);
   } }, '✓ Opravljeno');
 
-  // Trenutni termin: where it is, who presents and with which teacher
+  // Trenutni termin as big cards: 1 učilnica, 2 profesor, 3 predmet on top, 4 predavatelji below (class, slot, stanje small)
+  const field = (cls, label, value) => el('div', { class: 'now-' + cls }, el('small', {}, label), el('div', {}, value));
   const nowBlock = [el('h2', {}, 'Trenutno poteka'),
     current.length
-      ? el('table', {}, el('thead', {}, el('tr', {}, ['Učilnica', 'Predavatelji', 'Učitelj', 'Oddelek', 'Predmet', 'Termin', 'Stanje'].map(h => el('th', {}, h)))),
-          el('tbody', {}, current.map(r => {
-            const stanje = el('td', {}, txt(r.stanje));
-            paintColor(stanje, stanjeInfo(r.stanje)?.color);
-            return el('tr', {}, el('th', {}, txt(r.room)), el('td', {}, r.presenters || el('small', { class: 'status' }, 'brez predavateljev')),
-              el('td', {}, txt(r.teacher)), el('td', {}, r.code), el('td', {}, txt(r.subject)), el('td', {}, when(r)), stanje);
-          })))
+      ? el('div', { class: 'now-cards' }, current.map(r => {
+          const stanje = el('span', { class: 'now-stanje' }, txt(r.stanje));
+          paintColor(stanje, stanjeInfo(r.stanje)?.color);
+          return el('div', { class: 'now-card' },
+            el('div', { class: 'now-top' },
+              field('room', 'Učilnica', txt(r.room)), field('teacher', 'Profesor', txt(r.teacher)), field('subject', 'Predmet', txt(r.subject))),
+            field('presenters', 'Predavatelji', r.presenters || el('span', { class: 'status' }, 'brez predavateljev')),
+            el('div', { class: 'now-foot' }, `${r.code} · ${when(r)} `, r.stanje ? stanje : ''));
+        }))
       : el('p', {}, 'Trenutno ne poteka nobena predstavitev.')];
 
   root.replaceChildren(

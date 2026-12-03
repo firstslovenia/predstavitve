@@ -242,7 +242,7 @@ time, in the server's local time (`TZ`, Europe/Ljubljana in Docker). **✓ Oprav
 Opravljeno. The nav shows how many still wait.
 
 Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now (period start ≤ now < end):
-room, presenters, teacher, class, subject and slot. Periods without both times in Nastavitve are never shown as running.
+as big cards: room (largest), teacher and subject on top, presenters below; class, slot and stanje small. Periods without both times in Nastavitve are never shown as running.
 
 ## Database versions
 

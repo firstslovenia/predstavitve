@@ -40,6 +40,17 @@ nav a.active { font-weight: bold; text-decoration: underline; }
 main { padding: 12px; }
 #sim { margin: 4px -12px -6px; padding: 4px 12px; background: var(--orange); color: #111; font-weight: 600; }
 #sim a { color: #111; }
+/* Minili termini → Trenutno poteka: big cards (1 učilnica, 2 profesor, 3 predmet, 4 predavatelji) */
+.now-cards { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
+.now-card { border: 3px solid var(--link); border-radius: 10px; padding: 10px 16px; background: var(--header); min-width: 22em; max-width: 60em; }
+.now-card small { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; opacity: .7; }
+.now-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 32px; }
+.now-room > div { font-size: 52px; font-weight: 800; line-height: 1.05; color: var(--link); }
+.now-teacher > div, .now-subject > div { font-size: 26px; font-weight: 700; }
+.now-presenters { margin-top: 10px; padding: 8px 12px; border-radius: 6px; background: var(--bg); }
+.now-presenters > div { font-size: 30px; font-weight: 700; }
+.now-foot { margin-top: 8px; font-size: 13px; opacity: .85; }
+.now-stanje { padding: 1px 6px; border-radius: 4px; }
 
 table { border-collapse: collapse; margin-bottom: 12px; }
 th, td { border: 1px solid var(--border); padding: 2px 4px; vertical-align: top; text-align: left; }
@@ -226,6 +237,8 @@ html[data-theme="aurora"] nav a.active {
 }
 
 /* Tables: dark glass with a faint violet glow */
+html[data-theme="aurora"] .now-card { background: rgba(18, 16, 48, .55); border-color: #7c6bff; box-shadow: 0 0 24px rgba(124, 107, 255, .45); }
+html[data-theme="aurora"] .now-presenters { background: rgba(5, 3, 30, .5); }
 html[data-theme="aurora"] table { background: rgba(18, 16, 48, .55); box-shadow: 0 0 0 1px rgba(139, 120, 255, .25), 0 10px 40px rgba(5, 3, 30, .6); }
 html[data-theme="aurora"] th { color: #d9d4ff; }
 html[data-theme="aurora"] thead th { background: linear-gradient(180deg, #221e52, #19173d); }
