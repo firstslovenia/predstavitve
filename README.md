@@ -39,7 +39,8 @@ Volume `predstavitve-data` = databases + backups — keep it when redeploying.
 (proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there and clear its Discord
 webhook in Nastavitve.
 Staging sets `STAGING=1`, which allows a **simulated date / time**: open the page with `?time=2026-12-03T14:52`
-(e.g. `https://STAGING_DOMAIN/?time=2026-12-03T14:52#minili`). Every API request from that page sends `X-Sim-Now` and
+(e.g. `https://STAGING_DOMAIN/?time=2026-12-03T14:52#minili` or `…/#minili?time=2026-12-03T14:52`). The tab remembers
+it (sessionStorage) until "Nazaj na pravi čas" or an empty `time=`. Every API request from that page sends `X-Sim-Now` and
 the server treats it as "now" (Minili termini and their badge, "danes" in Discord); an orange strip under the header
 shows it, with a link back to the real time. Production ignores the parameter. The daily Discord message, backups and
 other timestamps always use the real time. Locally: `STAGING=1 npm start`.

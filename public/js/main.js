@@ -20,7 +20,8 @@ const pages = {
 const app = document.getElementById('app');
 
 async function route() {
-  const name = pages[location.hash.slice(1)] ? location.hash.slice(1) : 'termini';
+  const hash = location.hash.slice(1).split('?')[0];   // #minili?time=… (staging: simulated time, see api.js)
+  const name = pages[hash] ? hash : 'termini';
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + name));
   // every navigation renders into a fresh container, so a slow page can't overwrite a newer one
   const root = el('div', {}, 'Nalagam…');
