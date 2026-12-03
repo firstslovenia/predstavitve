@@ -262,26 +262,36 @@ export default async function pageNastavitve(root) {
 
   // ---- Discord: daily message with the day's presentations ----
   const discordSection = () => {
+    const checkOut = el('div', { class: 'muted' });
     const url = el('input', { class: 'wide', type: 'url', placeholder: 'https://discord.com/api/webhooks/…', autocomplete: 'off' });
     const time = el('input', { type: 'time', value: discord.time });
     const today = now(meta.simulated).toLocaleDateString('sv-SE');   // local YYYY-MM-DD (simulated on staging with ?time=)
     const day = el('select', {}, el('option', { value: '' }, 'danes'),
       discord.days.map(d => el('option', { value: d.id }, d.label + (d.iso === today ? ' (danes)' : ''))));
     const current = discord.source === 'nastavitve' ? `nastavljen tukaj (${discord.hint})`
-      : discord.source === 'env' ? `iz spremenljivke DISCORD_WEBHOOK_URL (${discord.hint})` : 'ni nastavljen — sporočila se ne pošiljajo';
+      : discord.source === 'env' ? `iz okolja, spremenljivka DISCORD_WEBHOOK_URL (${discord.hint})`
+      : discord.staging ? 'ni nastavljen v okolju — staging ne pošilja sporočil' : 'ni nastavljen — sporočila se ne pošiljajo';
     const saveUrl = async v => { await api('PUT', '/api/discord', { url: v }); reload(); };
     return [
       el('h2', {}, 'Discord'),
       el('p', {}, `Vsak dan ob izbrani uri se na Discord pošljejo predstavitve tistega dne (dan iz Dnevi predstavitev) s predvidenimi dijaki. ` +
-        'Nepotrjene (stanje ni Potrjeno ali Opravljeno) so oranžne in označene ⚠️ NEPOTRJENO. Na dan brez predstavitev se ne pošlje nič.'),
+        'Nepotrjene (stanje ni Potrjeno ali Opravljeno) so oranžne in označene ⚠️ NEPOTRJENO. Na dan brez predstavitev se ne pošlje nič. ' +
+        'Pred pošiljanjem se ure preverijo z v.sync.si: sporočilo našteje, kje se ne ujemajo (odpadla ura, druga učilnica, predmet, učitelj ali čas ure).'),
       el('p', {}, el('small', {}, 'Webhook naredi v Discordu: Nastavitve kanala → Integracije → Webhooki → Nov webhook → Kopiraj URL. ' +
         'URL je skrivnost (kdor ga ima, lahko piše v kanal), zato je tu prikazan le njegov konec. Velja za to rundo in se prenese v novo rundo; ' +
         'če ni vpisan, se uporabi spremenljivka DISCORD_WEBHOOK_URL (Portainer → stack → Environment variables).')),
       el('p', {}, 'Webhook: ', el('b', {}, current), discord.last_sent ? ` · nazadnje poslano ${discord.last_sent.split('-').reverse().map(Number).join('. ')}` : ''),
-      el('div', { class: 'controls' },
-        el('label', {}, discord.source === 'nastavitve' ? 'Nov webhook URL' : 'Webhook URL', url),
-        el('button', { onclick: () => saveUrl(url.value) }, 'Shrani'),
-        discord.source === 'nastavitve' && el('button', { onclick: () => confirm('Odstranim webhook iz Nastavitev?') && saveUrl('') }, 'Odstrani')),
+      discord.staging && el('p', {}, el('small', {},
+        '🚧 Staging: sporočila gredo samo na webhook iz spremenljivke DISCORD_WEBHOOK_URL v staging stacku (Portainer → stack → ' +
+        'Environment variables), npr. v ločen testni kanal, in so označena [STAGING]. Webhook, shranjen v bazi, se tu nikoli ne uporabi.',
+        discord.ignored ? ' Ta baza ima shranjen webhook (verjetno uvožen iz produkcije) — prezrt.' : '')),
+      discord.staging
+        ? (discord.ignored && el('div', { class: 'controls' },
+            el('button', { onclick: () => confirm('Odstranim webhook, shranjen v bazi?') && saveUrl('') }, 'Odstrani webhook iz baze')))
+        : el('div', { class: 'controls' },
+            el('label', {}, discord.source === 'nastavitve' ? 'Nov webhook URL' : 'Webhook URL', url),
+            el('button', { onclick: () => saveUrl(url.value) }, 'Shrani'),
+            discord.source === 'nastavitve' && el('button', { onclick: () => confirm('Odstranim webhook iz Nastavitev?') && saveUrl('') }, 'Odstrani')),
       el('div', { class: 'controls' },
         el('label', {}, 'Čas pošiljanja', time),
         el('button', { onclick: async () => { await api('PUT', '/api/discord', { time: time.value || '07:00' }); reload(); } }, 'Shrani čas')),
@@ -290,11 +300,27 @@ export default async function pageNastavitve(root) {
         el('button', { onclick: async e => {
           e.target.disabled = true;
           try {
-            const r = await api('POST', '/api/discord/test', { day_id: day.value || null, url: url.value || null }, { quiet: true });
+            const r = await api('POST', '/api/discord/test', { day_id: day.value || null, url: (!discord.staging && url.value) || null }, { quiet: true });
             toast(r.presentations ? `Poslano na Discord: ${r.presentations} predstavitev (${r.unconfirmed} nepotrjenih)` : `Poslano na Discord: ${r.day} ni predstavitev`);
           } catch { /* toast shown */ } finally { e.target.disabled = false; }
-        } }, 'Pošlji test zdaj')),
-      el('p', {}, el('small', {}, 'Test pošlje sporočilo takoj (označeno kot testno). Če je zgoraj vpisan nov URL, ga test preizkusi, ne da bi ga shranil.')),
+        } }, 'Pošlji test zdaj'),
+        el('button', { onclick: async e => {
+          e.target.disabled = true;
+          try {
+            const r = await api('GET', `/api/discord/check${day.value ? `?day_id=${day.value}` : ''}`, undefined, { quiet: true });
+            const issues = Object.entries(r.issues || {});
+            checkOut.replaceChildren(
+              el('b', {}, `${r.day}: `),
+              r.error ? `preverjanje ni uspelo (${r.error})` : !r.presentations ? 'ni predstavitev'
+                : issues.length ? `${issues.length} od ${r.presentations} se ne ujema z v.sync.si` : `vseh ${r.presentations} se ujema z v.sync.si ✅`,
+              (issues.length || r.times?.length) ? el('ul', {}, [
+                ...issues.map(([code, list]) => el('li', {}, el('b', {}, code), ': ', list.join(' · '))),
+                ...(r.times || []).map(t => el('li', {}, 'čas ', t)),
+              ]) : null);
+          } catch { /* toast shown */ } finally { e.target.disabled = false; }
+        } }, 'Preveri z v.sync.si')),
+      checkOut,
+      el('p', {}, el('small', {}, 'Test pošlje sporočilo takoj (označeno kot testno). ' + (discord.staging ? 'Na stagingu gre vedno na webhook iz okolja.' : 'Če je zgoraj vpisan nov URL, ga test preizkusi, ne da bi ga shranil.'))),
     ];
   };
 

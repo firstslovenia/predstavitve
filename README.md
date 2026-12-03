@@ -36,8 +36,9 @@ Volume `predstavitve-data` = databases + backups — keep it when redeploying.
 
 **Staging:** `master` is staging, `release` is production. A second stack from `refs/heads/master` with compose path
 `docker-compose.staging.yml` runs container `predstavitve-staging` with its own volume `predstavitve-staging-data`
-(proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there and clear its Discord
-webhook in Nastavitve.
+(proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there. Staging never uses the
+Discord webhook stored in a database: it posts only to its own `DISCORD_WEBHOOK_URL` stack variable (e.g. a separate
+test channel), and its messages are marked `[STAGING]`.
 Staging sets `STAGING=1`, which allows a **simulated date / time**: open the page with `?time=2026-12-03T14:52`
 (e.g. `https://STAGING_DOMAIN/?time=2026-12-03T14:52#minili` or `…/#minili?time=2026-12-03T14:52`). The tab remembers
 it (sessionStorage) until "Nazaj na pravi čas" or an empty `time=`. Every API request from that page sends `X-Sim-Now` and
@@ -61,6 +62,7 @@ src/vsync.js           v.sync.si timetables (easistent-tt API), day labels → d
 src/sanitize.js        e-mail signature HTML cleaned to a safe subset (allowlist), HTML → plain text
 src/razredniki.js      razredniki detected from RUR (v.sync.si, imported timetables) and classmates
 src/discord.js         daily Discord message with the day's presentations (webhook, scheduler)
+src/timetablecheck.js  the day's slots compared with v.sync.si for the Discord message (only reports)
 src/routes/*.js        API: setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
 db/schema.sql          tables + views (the spreadsheet's formula sheets)
 public/js/main.js      router, round switcher, theme
@@ -162,8 +164,19 @@ and the status. A presentation whose stanje is not Potrjeno or Opravljeno is ora
 A server that starts up to 3 hours after the time still sends that morning's message; `setting.discord_last_sent` keeps
 it from being sent twice, and a failed send is retried every 10 minutes within that window.
 
+Before posting, the day's presentations are checked against v.sync.si (`src/timetablecheck.js`): for each planned slot
+the class's lesson at that period on that day is compared with the slot's room, subject and teacher. The message says
+whether everything matches and, in the presentation's embed title (then red, else "✅ ujema se z v.sync.si") and body, what changed: the lesson was cancelled (and
+where the subject is that day now), no lesson at that hour, a planned free hour now has a lesson, another subject or
+room, and **nadomeščanje** (another teacher than planned, or a lesson v.sync.si flags as a substitution). Bell times of
+the day's periods that differ from Nastavitve are listed too. The check only reports: nothing in the database changes.
+If v.sync.si can't be reached, the message is still sent with a note. **Preveri z v.sync.si** (`GET /api/discord/check?day_id=`)
+shows the same check in Nastavitve without posting anything.
+
 The webhook URL is `setting.discord_webhook` (per round, copied to a new round) or, when that is empty, the
-`DISCORD_WEBHOOK_URL` environment variable (docker-compose passes it from a Portainer stack variable). Only
+`DISCORD_WEBHOOK_URL` environment variable (docker-compose passes it from a Portainer stack variable). On staging
+(`STAGING=1`) only the environment variable is used (Nastavitve can't set one there, a stored one is ignored and can only
+be removed), so an imported production database never posts to the real channel; staging messages say `[STAGING]`. Only
 `https://discord.com/api/webhooks/…` URLs are accepted, and pages see just the end of it (`GET /api/discord`).
 **Pošlji test zdaj** (`POST /api/discord/test`, `{ day_id, url }`) posts a chosen day right away, marked as a test; a URL
 typed in the field is tried without saving it. `PUT /api/discord` saves `{ url, time }`.

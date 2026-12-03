@@ -4,7 +4,7 @@ import { SETTINGS, one, q, settings, teacherNames, tx } from '../store.js';
 import { createRound, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
-import { checkWebhook, daysWithDates, discordConfig, saveDiscordConfig, sendDay, webhookUrl } from '../discord.js';
+import { checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendDay, webhookUrl } from '../discord.js';
 import { STAGING, localNow, simNow } from '../config.js';
 
 // Everything the pages need for their dropdowns and headers
@@ -132,10 +132,17 @@ route('GET', '/api/discord', () => ({ ...discordConfig(), days: daysWithDates() 
 route('PUT', '/api/discord', (_, body) => saveDiscordConfig(body));
 // Test: post a day's presentations now (day_id, default today; a day without presentations says so). The URL in the
 // body, if given, is tried without saving it.
+// The day's slots compared with v.sync.si (what the daily message will say), nothing is posted; ?day_id=, default today
+route('GET', '/api/discord/check', (_, __, query) => {
+  const days = daysWithDates(), today = localNow().slice(0, 10), id = int(query.get('day_id'));
+  const day = id ? days.find(d => d.id === id) : days.find(d => d.iso === today);
+  if (!day) throw new HttpError(404, id ? 'Dan ne obstaja' : 'Danes ni dneva predstavitev');
+  return previewCheck(day);
+});
 route('POST', '/api/discord/test', async (_, body) => {
   const days = daysWithDates(), today = localNow().slice(0, 10);
   const day = body.day_id ? days.find(d => d.id === int(body.day_id)) : days.find(d => d.iso === today);
   if (body.day_id && !day) throw new HttpError(404, 'Dan ne obstaja');
-  const url = checkWebhook(body.url) || webhookUrl();
+  const url = (!STAGING && checkWebhook(body.url)) || webhookUrl();   // staging: only the environment's webhook
   return sendDay(day || { id: -1, label: `danes (${today.slice(8, 10).replace(/^0/, '')}. ${today.slice(5, 7).replace(/^0/, '')}.)` }, { test: true, url });
 });

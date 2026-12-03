@@ -171,3 +171,34 @@ export async function rurTeachers(days, ourTeachers) {
   }
   return out;
 }
+
+/**
+ * The timetable of the given classes on one of our days, cancelled lessons included (the daily Discord check).
+ * Returns null when the day has no date on v.sync.si, else
+ * { classes: Map(ourName → Map(period → { lessons: [opt], cancelled: [opt] }) | null when the class isn't there) }
+ * with opt = { subject, apiTeacher, teacher, room, substitution } like classLessons (substitution: flagged on v.sync.si).
+ */
+const SUBSTITUTION_RE = /subst|replac|nadom/i;   // the API's flag for a substitute teacher
+export async function dayTimetable(day, classNames, ourTeachers) {
+  const { map } = await resolveDays([day]);
+  const at = map[day.id];
+  if (!at) return null;
+  const data = await fetchWeek(at.week);
+  const teachers = new Map(data.teachers.map(t => [t.key, t]));
+  const classes = new Map();
+  for (const name of classNames) {
+    const cls = data.classes.find(c => norm(c.display) === norm(name));
+    if (!cls) { classes.set(name, null); continue; }
+    const byPeriod = new Map();
+    for (const e of data.week.events) {
+      if (e.classKey !== cls.key || e.dayIndex !== at.dayIndex) continue;
+      const t = teachers.get(e.teacherKey), period = e.periodIndex + 1;   // API period 0 = our 1. ura
+      const opt = { subject: e.title.short, apiTeacher: t ? t.short : e.teacherKey, teacher: t ? matchTeacher(t, ourTeachers) : null, room: e.classroomKey,
+        substitution: (e.flags || []).some(f => SUBSTITUTION_RE.test(f)) };
+      if (!byPeriod.has(period)) byPeriod.set(period, { lessons: [], cancelled: [] });
+      byPeriod.get(period)[e.flags?.includes('CANCELED') ? 'cancelled' : 'lessons'].push(opt);
+    }
+    classes.set(name, byPeriod);
+  }
+  return { classes };
+}

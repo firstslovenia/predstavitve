@@ -6,8 +6,8 @@
 # Everything that has to be unique on the server differs from production: service / container name (= hostname on
 # the shared "proxy" network, so the reverse proxy never mixes the two up), image tag and data volume.
 #   proxy host STAGING_DOMAIN → http://predstavitve-staging:3000
-# Staging starts empty: import a copy of a production .db in Nastavitve. A copied database keeps its Discord webhook
-# from Nastavitve, so clear it there, or staging posts the daily message to the real channel too.
+# Staging starts empty: import a copy of a production .db in Nastavitve. Staging ignores the Discord webhook stored in
+# a database (an imported production one never gets staging messages): it posts only to DISCORD_WEBHOOK_URL below.
 services:
   predstavitve-staging:
     build: .
@@ -20,7 +20,9 @@ services:
     environment:
       TZ: Europe/Ljubljana
       STAGING: "1"             # allows ?time=2026-12-03T14:52 (simulated date / time) in the page URL
-      DISCORD_WEBHOOK_URL: ""  # no daily Discord message from staging (unless set in Nastavitve)
+      # Discord webhook of a separate test channel (daily message + "Pošlji test", marked [STAGING]). Set it as a
+      # stack environment variable of the staging stack in Portainer, never here; empty = staging posts nothing.
+      DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
     volumes:
       - predstavitve-staging-data:/app/data   # staging's own databases + backups, never production's
     networks:
