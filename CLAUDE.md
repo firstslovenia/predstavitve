@@ -19,6 +19,8 @@ README.md describes the features, pages and API in detail; read it before larger
 - `npm start` → http://localhost:3000. `npm run db:reset` deletes the first round's database.
 - There is no test suite: verify API changes with curl / small node scripts against a copy of a real database
   (e.g. `DB_PATH=<scratch>/test.db PORT=3013 npm start`), and UI changes in the browser (no console errors).
+- Test UI/CSS changes in Firefox too, not only Chromium. If Firefox is missing, install it for Playwright
+  (`npx playwright install firefox`) and check the change there as well.
 
 ## Layout
 ```
