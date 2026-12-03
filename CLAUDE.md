@@ -30,6 +30,7 @@ src/http.js          route(), dispatch(), HttpError, input converters (text, int
 src/store.js         q() / one() / tx() on the current round's database, settings
 src/presenters.js    adding presenters, "manjkam" (willing students)
 src/vsync.js         v.sync.si timetables (easistent-tt API)
+src/timetablecheck.js daily Discord message: the day's slots compared with v.sync.si (only reports)
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
 src/routes/*.js      setup (meta, rounds, Nastavitve), classes, students, reports, checklist, emails

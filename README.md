@@ -61,6 +61,7 @@ src/vsync.js           v.sync.si timetables (easistent-tt API), day labels → d
 src/sanitize.js        e-mail signature HTML cleaned to a safe subset (allowlist), HTML → plain text
 src/razredniki.js      razredniki detected from RUR (v.sync.si, imported timetables) and classmates
 src/discord.js         daily Discord message with the day's presentations (webhook, scheduler)
+src/timetablecheck.js  the day's slots compared with v.sync.si for the Discord message (only reports)
 src/routes/*.js        API: setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
 db/schema.sql          tables + views (the spreadsheet's formula sheets)
 public/js/main.js      router, round switcher, theme
@@ -161,6 +162,15 @@ and the status. A presentation whose stanje is not Potrjeno or Opravljeno is ora
 "Today" is the day in Dnevi predstavitev whose label's date is today; nothing is posted on a day without presentations.
 A server that starts up to 3 hours after the time still sends that morning's message; `setting.discord_last_sent` keeps
 it from being sent twice, and a failed send is retried every 10 minutes within that window.
+
+Before posting, the day's presentations are checked against v.sync.si (`src/timetablecheck.js`): for each planned slot
+the class's lesson at that period on that day is compared with the slot's room, subject and teacher. The message says
+whether everything matches and, in the presentation's embed (then orange), what changed: the lesson was cancelled (and
+where the subject is that day now), no lesson at that hour, a planned free hour now has a lesson, another subject or
+room, and **nadomeščanje** (another teacher than planned, or a lesson v.sync.si flags as a substitution). Bell times of
+the day's periods that differ from Nastavitve are listed too. The check only reports: nothing in the database changes.
+If v.sync.si can't be reached, the message is still sent with a note. **Preveri z v.sync.si** (`GET /api/discord/check?day_id=`)
+shows the same check in Nastavitve without posting anything.
 
 The webhook URL is `setting.discord_webhook` (per round, copied to a new round) or, when that is empty, the
 `DISCORD_WEBHOOK_URL` environment variable (docker-compose passes it from a Portainer stack variable). Only

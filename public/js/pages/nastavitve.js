@@ -262,6 +262,7 @@ export default async function pageNastavitve(root) {
 
   // ---- Discord: daily message with the day's presentations ----
   const discordSection = () => {
+    const checkOut = el('div', { class: 'muted' });
     const url = el('input', { class: 'wide', type: 'url', placeholder: 'https://discord.com/api/webhooks/…', autocomplete: 'off' });
     const time = el('input', { type: 'time', value: discord.time });
     const today = now(meta.simulated).toLocaleDateString('sv-SE');   // local YYYY-MM-DD (simulated on staging with ?time=)
@@ -273,7 +274,8 @@ export default async function pageNastavitve(root) {
     return [
       el('h2', {}, 'Discord'),
       el('p', {}, `Vsak dan ob izbrani uri se na Discord pošljejo predstavitve tistega dne (dan iz Dnevi predstavitev) s predvidenimi dijaki. ` +
-        'Nepotrjene (stanje ni Potrjeno ali Opravljeno) so oranžne in označene ⚠️ NEPOTRJENO. Na dan brez predstavitev se ne pošlje nič.'),
+        'Nepotrjene (stanje ni Potrjeno ali Opravljeno) so oranžne in označene ⚠️ NEPOTRJENO. Na dan brez predstavitev se ne pošlje nič. ' +
+        'Pred pošiljanjem se ure preverijo z v.sync.si: sporočilo našteje, kje se ne ujemajo (odpadla ura, druga učilnica, predmet, učitelj ali čas ure).'),
       el('p', {}, el('small', {}, 'Webhook naredi v Discordu: Nastavitve kanala → Integracije → Webhooki → Nov webhook → Kopiraj URL. ' +
         'URL je skrivnost (kdor ga ima, lahko piše v kanal), zato je tu prikazan le njegov konec. Velja za to rundo in se prenese v novo rundo; ' +
         'če ni vpisan, se uporabi spremenljivka DISCORD_WEBHOOK_URL (Portainer → stack → Environment variables).')),
@@ -293,7 +295,23 @@ export default async function pageNastavitve(root) {
             const r = await api('POST', '/api/discord/test', { day_id: day.value || null, url: url.value || null }, { quiet: true });
             toast(r.presentations ? `Poslano na Discord: ${r.presentations} predstavitev (${r.unconfirmed} nepotrjenih)` : `Poslano na Discord: ${r.day} ni predstavitev`);
           } catch { /* toast shown */ } finally { e.target.disabled = false; }
-        } }, 'Pošlji test zdaj')),
+        } }, 'Pošlji test zdaj'),
+        el('button', { onclick: async e => {
+          e.target.disabled = true;
+          try {
+            const r = await api('GET', `/api/discord/check${day.value ? `?day_id=${day.value}` : ''}`, undefined, { quiet: true });
+            const issues = Object.entries(r.issues || {});
+            checkOut.replaceChildren(
+              el('b', {}, `${r.day}: `),
+              r.error ? `preverjanje ni uspelo (${r.error})` : !r.presentations ? 'ni predstavitev'
+                : issues.length ? `${issues.length} od ${r.presentations} se ne ujema z v.sync.si` : `vseh ${r.presentations} se ujema z v.sync.si ✅`,
+              (issues.length || r.times?.length) ? el('ul', {}, [
+                ...issues.map(([code, list]) => el('li', {}, el('b', {}, code), ': ', list.join(' · '))),
+                ...(r.times || []).map(t => el('li', {}, 'čas ', t)),
+              ]) : null);
+          } catch { /* toast shown */ } finally { e.target.disabled = false; }
+        } }, 'Preveri z v.sync.si')),
+      checkOut,
       el('p', {}, el('small', {}, 'Test pošlje sporočilo takoj (označeno kot testno). Če je zgoraj vpisan nov URL, ga test preizkusi, ne da bi ga shranil.')),
     ];
   };
