@@ -285,8 +285,3 @@ html[data-theme="aurora"] .email-state.dirty { color: #fbbf24; }
 .teacher-cols td:first-child { width: 38%; }
 .teacher-cols td:last-child { width: 1.6em; }
 .teacher-cols td input.email { min-width: 0; }
-
-/* staging: striped header + label, so the test copy is never mistaken for production */
-html.staging header { border-top: 6px solid transparent; border-image: repeating-linear-gradient(-45deg, #f59e0b 0 12px, #111 12px 24px) 6; }
-.env-badge { display: inline-block; background: #f59e0b; color: #111 !important; -webkit-text-fill-color: #111; font-size: 12px; font-weight: bold;
-  letter-spacing: .08em; padding: 2px 8px; border-radius: 4px; margin-right: 10px; vertical-align: middle; text-decoration: none; }

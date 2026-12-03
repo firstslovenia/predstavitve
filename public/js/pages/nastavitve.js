@@ -1,4 +1,4 @@
-// Nastavitve: staging, rounds, database file, limits, period times, classes, teachers, e-mail signature, Discord, days, stanja
+// Nastavitve: rounds, database file, limits, period times, classes, teachers, e-mail signature, Discord, days, stanja
 import { checkbox, el, emailFrame, input, legend, toast } from '../dom.js';
 import { api, clearPref, enc, get, pref, roundHeaders, setPref } from '../api.js';
 import { loadMeta, meta, paintColor } from '../meta.js';
@@ -47,29 +47,6 @@ export default async function pageNastavitve(root) {
           rounds.length > 1 && delButton(`Izbrišem rundo "${r.name}"? Njena baza se shrani v data/backups/.`, `/api/rounds/${r.id}`,
             () => { if (r.id === meta.round.id) clearPref('round'); reload(); })))))),
   ];
-
-  // ---- staging: replace all rounds with a fresh copy of production ----
-  const stagingMsg = el('div', { class: 'report' });
-  const stagingSection = !meta.staging ? [] : [
-    el('h2', {}, 'Staging (testno okolje)'),
-    el('p', {}, 'To je testna kopija aplikacije: tukaj lahko preizkušaš nove funkcije, produkcija se ne spremeni. ' +
-      'Dnevno Discord sporočilo se iz staginga ne pošilja.'),
-    meta.staging.source
-      ? el('div', { class: 'controls' }, el('button', { onclick: async () => {
-        if (!confirm('Zamenjam VSE runde v stagingu s trenutnimi podatki iz produkcije? Vse spremembe v stagingu se izgubijo.')) return;
-        toast('Kopiram podatke iz produkcije …');
-        try {
-          const r = await api('POST', '/api/staging/refresh', undefined, { quiet: true });
-          clearPref('round');
-          sessionStorage.setItem('staging.report', '✓ Kopirano iz produkcije: ' + r.rounds.map(x => `${x.name} (${x.class} oddelkov, ${x.presenter} predavateljev)`).join(', '));
-          toast('Podatki osveženi iz produkcije'); reload();
-        } catch { /* toast shown */ }
-      } }, 'Osveži podatke iz produkcije'), el('small', {}, `vir: ${meta.staging.source}`))
-      : el('p', {}, 'Osvežitev iz produkcije ni nastavljena (STAGING_SOURCE_URL).'),
-    stagingMsg,
-  ];
-  stagingMsg.textContent = sessionStorage.getItem('staging.report') || '';
-  sessionStorage.removeItem('staging.report');
 
   // ---- database file of this round ----
   const dbFile = el('input', { type: 'file', accept: '.db,.sqlite,.sqlite3' });
@@ -365,5 +342,5 @@ export default async function pageNastavitve(root) {
       el('tbody', {}, meta.stanja.map(stanjeRow))),
   ];
 
-  root.replaceChildren(...stagingSection, ...roundsSection, ...dbSection, ...limitsSection, ...classesSection, ...listsSection);
+  root.replaceChildren(...roundsSection, ...dbSection, ...limitsSection, ...classesSection, ...listsSection);
 }

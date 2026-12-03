@@ -30,7 +30,6 @@ src/http.js          route(), dispatch(), HttpError, input converters (text, int
 src/store.js         q() / one() / tx() on the current round's database, settings
 src/presenters.js    adding presenters, "manjkam" (willing students)
 src/vsync.js         v.sync.si timetables (easistent-tt API)
-src/staging.js       staging (APP_ENV=staging): copy all rounds from production over HTTP
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
 src/routes/*.js      setup (meta, rounds, Nastavitve), classes, students, reports, checklist, emails
@@ -55,9 +54,6 @@ public/js/pages/*.js one module per page
 - HTTPS comes from Nginx Proxy Manager (stack `proxy`) on the shared external network `proxy`:
   proxy host `urnik.firstslo.si` → `http://predstavitve:3000`. The app publishes no ports.
 - Volume `predstavitve-data` holds all round databases and backups — never delete it. The image has no seed data.
-- Staging (optional, see README → Staging): stack `predstavitve-staging` from branch `staging`,
-  `docker-compose.staging.yml`, own volume `predstavitve-staging-data`. Push a change to `staging`, redeploy that
-  stack to try it. Production still deploys only from `master`.
 - Other stacks on the same server (fsdb, wud, adminer, proxy) are not part of this repo. When editing a Portainer
   stack that has stack env variables, don't use StackUpdate through the API (it drops env values the MCP can't read):
   give the user the change to paste in the Portainer editor.
