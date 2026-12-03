@@ -11,8 +11,10 @@ COPY package.json server.js ./
 COPY src ./src
 COPY db ./db
 COPY public ./public
-# git HEAD + refs, so the app knows its commit (shown on staging); the wildcard lets the build go on without .git
-COPY package.json .gi[t] ./.git/
+# The commit being built (shown on staging): Portainer's clone has no .git and the Docker host has no git, so ask
+# GitHub for the branch's head at build time (ADD from a URL is fetched on every build)
+ARG COMMIT_REF=release
+ADD --chmod=644 https://api.github.com/repos/firstslovenia/predstavitve/commits/${COMMIT_REF} ./commit.json
 
 # database lives in /app/data (mount a volume there); run as the unprivileged "node" user
 RUN mkdir -p /app/data && chown -R node:node /app/data
