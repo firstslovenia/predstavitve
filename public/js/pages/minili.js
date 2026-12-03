@@ -23,11 +23,13 @@ export default async function pageMinili(root) {
   // Trenutni termin as big cards: 1 učilnica, 2 profesor, 3 predmet on top, 4 predavatelji below (class, slot, stanje small)
   const field = (cls, label, value) => el('div', { class: 'now-' + cls }, el('small', {}, label), el('div', {}, value));
   const nowBlock = [el('h2', {}, 'Trenutno poteka'),
+    el('p', {}, 'Predstavitve, ki potekajo zdaj ali se začnejo v naslednjih 10 minutah.'),
     current.length
       ? el('div', { class: 'now-cards' }, current.map(r => {
           const stanje = el('span', { class: 'now-stanje' }, txt(r.stanje));
           paintColor(stanje, stanjeInfo(r.stanje)?.color);
-          return el('div', { class: 'now-card' },
+          return el('div', { class: 'now-card' + (r.starts_in ? ' now-soon' : '') },
+            ...(r.starts_in ? [el('div', { class: 'now-starts' }, `Začne se čez ${r.starts_in} min (ob ${r.start_time})`)] : []),
             el('div', { class: 'now-top' },
               field('room', 'Učilnica', txt(r.room)), field('teacher', 'Profesor', txt(r.teacher)), field('subject', 'Predmet', txt(r.subject))),
             field('presenters', 'Predavatelji', r.presenters || el('span', { class: 'status' }, 'brez predavateljev')),

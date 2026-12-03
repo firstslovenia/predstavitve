@@ -288,7 +288,8 @@ A presentation appears once its chosen slot has ended: the day label's date (yea
 time, in the server's local time (`TZ`, Europe/Ljubljana in Docker). **✓ Opravljeno** sets the first stanje marked
 Opravljeno. The nav shows how many still wait.
 
-Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now (period start ≤ now < end):
+Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now or starting within 10 minutes (period start − 10 min ≤ now < end;
+upcoming ones get `starts_in` and a dashed card with "Začne se čez N min"):
 as big cards: room (largest), teacher and subject on top, presenters below; class, slot and stanje small. Periods without both times in Nastavitve are never shown as running.
 
 ### Differences from the spreadsheet

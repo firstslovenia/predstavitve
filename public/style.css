@@ -63,6 +63,8 @@ main { padding: 12px; }
 .now-presenters > div { font-size: 30px; font-weight: 700; }
 .now-foot { margin-top: 8px; font-size: 13px; opacity: .85; }
 .now-stanje { padding: 1px 6px; border-radius: 4px; }
+.now-soon { border-style: dashed; }
+.now-starts { font-size: 18px; font-weight: 700; margin-bottom: 6px; color: var(--link); }
 
 table { border-collapse: collapse; margin-bottom: 12px; }
 th, td { border: 1px solid var(--border); padding: 2px 4px; vertical-align: top; text-align: left; }
