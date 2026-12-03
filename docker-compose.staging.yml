@@ -10,7 +10,12 @@
 # a database (an imported production one never gets staging messages): it posts only to DISCORD_WEBHOOK_URL below.
 services:
   predstavitve-staging:
-    build: .
+    # Built straight from GitHub's master (not Portainer's clone, which has no .git), keeping .git so the header can
+    # show the commit staging runs from
+    build:
+      context: https://github.com/firstslovenia/predstavitve.git#master
+      args:
+        BUILDKIT_CONTEXT_KEEP_GIT_DIR: "1"
     image: predstavitve-staging:latest
     pull_policy: build       # rebuild the image on every deploy / "Pull and redeploy"
     container_name: predstavitve-staging

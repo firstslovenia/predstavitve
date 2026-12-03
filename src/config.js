@@ -16,7 +16,8 @@ export const SEED_FILE = path.join(ROOT, 'db', 'seed.sql');   // school data fro
 export const PUBLIC_DIR = path.join(ROOT, 'public');
 
 // The git commit the app runs from (shown on staging): env GIT_COMMIT, else read from .git (Docker copies .git/HEAD,
-// refs and packed-refs into /app/.git when the build context has them, e.g. Portainer's clone); null when unknown
+// refs and packed-refs into /app/.git when the build context has them: staging builds from GitHub with .git); null
+// when unknown
 function gitCommit() {
   const sha = s => (/^[0-9a-f]{40}$/.test(s || '') ? s : null);
   if (process.env.GIT_COMMIT) return process.env.GIT_COMMIT.trim() || null;
