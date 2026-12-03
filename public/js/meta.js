@@ -8,9 +8,10 @@ export let meta = { settings: { max_periods: 14, max_alternatives: 3, max_presen
 export async function loadMeta() {
   meta = await get('/api/meta');
   setPref('round', meta.round.id);
-  document.title = `Predstavitve — ${meta.round.name}`;
+  document.title = `${meta.staging ? '[STAGING] ' : ''}Predstavitve — ${meta.round.name}`;
   document.getElementById('teachers').replaceChildren(...meta.teachers.map(t => el('option', { value: t })));
   document.getElementById('round').replaceChildren(...meta.rounds.map(r => el('option', { value: r.id, selected: r.id === meta.round.id }, r.name)));
+  document.getElementById('staging').hidden = !meta.staging;
   simBanner();
   document.querySelector('nav a[href="#minili"]')?.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
 }
