@@ -26,13 +26,18 @@ The app's port 3000 is not published.
 1. **Cloudflare → DNS:** an `A` record `DOMAIN` → the server's IP, proxy status **DNS only** (grey cloud).
 2. The network exists: `docker network create proxy` (once per server; the proxy stack uses it too).
 3. **Portainer:** Stacks → Add stack → **Repository**
-   - Repository URL `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/master`, compose path `docker-compose.yml`
+   - Repository URL `https://github.com/firstslovenia/predstavitve`, reference `refs/heads/release`, compose path `docker-compose.yml`
    - Deploy.
 4. **Nginx Proxy Manager → Hosts → Proxy Hosts → Add:** domain `DOMAIN`, scheme `http`, forward host `predstavitve`,
    port `3000`; tab SSL: *Request a new certificate*, *Force SSL*, *HTTP/2*. Then open `https://DOMAIN`.
 5. Update: stack → **Pull and redeploy** (`pull_policy: build` rebuilds from the latest code).
 
 Volume `predstavitve-data` = databases + backups — keep it when redeploying.
+
+**Staging:** `master` is staging, `release` is production. A second stack from `refs/heads/master` with compose path
+`docker-compose.staging.yml` runs container `predstavitve-staging` with its own volume `predstavitve-staging-data`
+(proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there and clear its Discord
+webhook in Nastavitve.
 The image has no `db/seed.sql`, so the first start is empty: import a `.db` in Nastavitve. It runs as the `node` user and has a health check.
 Locally there is no proxy: use `npm start`.
 
