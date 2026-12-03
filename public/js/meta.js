@@ -8,7 +8,12 @@ export let meta = { settings: { max_periods: 14, max_alternatives: 3, max_presen
 export async function loadMeta() {
   meta = await get('/api/meta');
   setPref('round', meta.round.id);
-  document.title = `Predstavitve — ${meta.round.name}`;
+  document.title = `${meta.staging ? '[STAGING] ' : ''}Predstavitve — ${meta.round.name}`;
+  // staging: a striped header and a label, so it is never mistaken for production
+  document.documentElement.classList.toggle('staging', !!meta.staging);
+  const h1 = document.querySelector('header h1');
+  if (meta.staging && !h1.querySelector('.env-badge'))
+    h1.prepend(el('a', { class: 'env-badge', href: '#nastavitve', title: 'Testno okolje: spremembe ne vplivajo na produkcijo' }, 'STAGING'));
   document.getElementById('teachers').replaceChildren(...meta.teachers.map(t => el('option', { value: t })));
   document.getElementById('round').replaceChildren(...meta.rounds.map(r => el('option', { value: r.id, selected: r.id === meta.round.id }, r.name)));
   document.querySelector('nav a[href="#minili"]')?.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');

@@ -5,7 +5,8 @@ import { createRound, currentRound, deleteRound, exportCurrent, importCurrent, l
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
 import { checkWebhook, daysWithDates, discordConfig, saveDiscordConfig, sendDay, webhookUrl } from '../discord.js';
-import { localNow } from '../config.js';
+import { STAGING, STAGING_SOURCE_URL, localNow } from '../config.js';
+import { refreshFromProduction } from '../staging.js';
 
 // Everything the pages need for their dropdowns and headers
 route('GET', '/api/meta', () => ({
@@ -19,7 +20,11 @@ route('GET', '/api/meta', () => ({
   stanja: q('SELECT label, color, confirmed, done FROM stanje ORDER BY sort_order, label'),
   period_times: q('SELECT period, start_time, end_time FROM period_time ORDER BY period'),
   n_passed: passedSlots().filter(c => !c.done).length,
+  staging: STAGING ? { source: STAGING_SOURCE_URL } : null,
 }));
+
+// ---- staging: copy all rounds from production ----
+route('POST', '/api/staging/refresh', () => refreshFromProduction());
 
 // ---- rounds ----
 route('GET', '/api/rounds', () => listRounds());

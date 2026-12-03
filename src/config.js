@@ -12,6 +12,10 @@ export const ROUNDS_FILE = path.join(DATA_DIR, 'rounds.json');
 export const SCHEMA_FILE = path.join(ROOT, 'db', 'schema.sql');
 export const SEED_FILE = path.join(ROOT, 'db', 'seed.sql');   // school data from the spreadsheet; optional, not in git
 export const PUBLIC_DIR = path.join(ROOT, 'public');
+// APP_ENV=staging: a test copy of the app (STAGING label in the page, no daily Discord message). STAGING_SOURCE_URL is
+// the production app it copies its rounds from (Nastavitve → Staging, and on the first start), e.g. http://predstavitve:3000
+export const STAGING = (process.env.APP_ENV || '').trim().toLowerCase() === 'staging';
+export const STAGING_SOURCE_URL = (process.env.STAGING_SOURCE_URL || '').trim().replace(/\/+$/, '') || null;
 
 const pad = n => String(n).padStart(2, '0');
 // Server's local time (TZ=Europe/Ljubljana in Docker) as "YYYY-MM-DDTHH:MM"

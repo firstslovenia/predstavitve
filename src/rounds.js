@@ -153,3 +153,31 @@ export function importCurrent(buffer, confirmed) {
   } finally { open(round); }   // reopen even if the swap failed, so the app keeps working; the file now belongs to this round
   return { counts: result.counts, backup: rel(backup) };
 }
+
+// Staging: replace every round with the given databases ([{ id, name, created_at, buffer }], e.g. production's exports).
+// All files are checked and migrated before anything is replaced; the old staging databases are not kept.
+export function replaceAllRounds(list) {
+  if (!list.length) throw new HttpError(400, 'Vir nima nobene runde');
+  const firstId = Math.min(...list.map(x => x.id));
+  const next = list.map(x => ({ id: x.id, name: x.name, created_at: x.created_at,
+    file: x.id === firstId ? path.basename(DB_PATH) : `runda-${x.id}.db`, uid: randomUUID(), buffer: x.buffer }));
+  const tmpOf = r => fileOf(r) + '.refresh-tmp';
+  const counts = [];
+  try {
+    for (const r of next) {
+      if (r.buffer.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0') throw new HttpError(502, `Runda "${r.name}": vir ni vrnil SQLite baze`);
+      removeDbFiles(tmpOf(r));
+      writeFileSync(tmpOf(r), r.buffer);
+      counts.push({ name: r.name, ...prepareImport(tmpOf(r)).counts });
+    }
+  } catch (e) {
+    for (const r of next) removeDbFiles(tmpOf(r));
+    throw e instanceof HttpError ? e : new HttpError(502, 'Baze iz vira ni mogoče prebrati: ' + e.message);
+  }
+  closeRounds(); conns.clear();
+  for (const r of rounds) removeDbFiles(fileOf(r));
+  for (const r of next) { removeDbFiles(fileOf(r)); renameSync(tmpOf(r), fileOf(r)); delete r.buffer; }
+  rounds = next; save();
+  rounds.forEach(open);
+  return { rounds: counts };
+}

@@ -36,6 +36,24 @@ Volume `predstavitve-data` = databases + backups — keep it when redeploying.
 The image has no `db/seed.sql`, so the first start is empty: import a `.db` in Nastavitve. It runs as the `node` user and has a health check.
 Locally there is no proxy: use `npm start`.
 
+## Staging
+
+A test copy of the app next to production, to try a change on real data before it goes to `master`.
+
+- `docker-compose.staging.yml`: container `predstavitve-staging`, image `predstavitve:staging`, its own volume
+  `predstavitve-staging-data`, `APP_ENV=staging`, `STAGING_SOURCE_URL=http://predstavitve:3000` (production on the
+  `proxy` network).
+- `APP_ENV=staging`: striped header with a **STAGING** label, `[STAGING]` in the tab title, no daily Discord message.
+- Data: on the first start (empty volume) and with **Nastavitve → Staging → Osveži podatke iz produkcije**
+  (`POST /api/staging/refresh`) it replaces all its rounds with production's (`GET /api/rounds` + `/api/db/export`
+  of each round). Production is only read. Outside staging the endpoint answers 403.
+- Setup (once): Portainer stack `predstavitve-staging` from this repo, reference `refs/heads/staging`, compose path
+  `docker-compose.staging.yml`; DNS record + Nginx Proxy Manager proxy host for the staging domain →
+  `http://predstavitve-staging:3000`.
+- Workflow: push the change to the `staging` branch, **Pull and redeploy** the staging stack, try it, then push to
+  `master` and redeploy production.
+- Locally: `APP_ENV=staging STAGING_SOURCE_URL=http://localhost:3000 DB_PATH=/tmp/staging/predstavitve.db PORT=3013 npm start`.
+
 ## Code
 
 ```
@@ -50,6 +68,7 @@ src/vsync.js           v.sync.si timetables (easistent-tt API), day labels → d
 src/sanitize.js        e-mail signature HTML cleaned to a safe subset (allowlist), HTML → plain text
 src/razredniki.js      razredniki detected from RUR (v.sync.si, imported timetables) and classmates
 src/discord.js         daily Discord message with the day's presentations (webhook, scheduler)
+src/staging.js         staging: copy all rounds from production (STAGING_SOURCE_URL)
 src/routes/*.js        API: setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
 db/schema.sql          tables + views (the spreadsheet's formula sheets)
 public/js/main.js      router, round switcher, theme
