@@ -1,10 +1,12 @@
 // Discord: every morning (Nastavitve → Discord, default 07:00 server time) each round posts that day's presentations
 // and their presenters to a Discord webhook. Unconfirmed presentations (stanje not potrjeno / opravljeno) are listed
 // too, marked NEPOTRJENO. The webhook URL is Nastavitve's (setting.discord_webhook, per round), else the
-// DISCORD_WEBHOOK_URL environment variable. Nothing is posted on a day without presentations.
+// DISCORD_WEBHOOK_URL environment variable. On staging (STAGING=1) only the environment variable counts: a production
+// database imported there keeps its webhook, but staging never posts to it; staging messages are marked [STAGING].
+// Nothing is posted on a day without presentations.
 // Before posting, the day's slots are checked against v.sync.si (src/timetablecheck.js): mismatches (cancelled lesson,
 // other room / subject / teacher, other bell times) are listed in the message, a failed check is only a note.
-import { localNow, realNow } from './config.js';
+import { STAGING, localNow, realNow } from './config.js';
 import { HttpError, hhmm } from './http.js';
 import { inRound, listRounds } from './rounds.js';
 import { one, q } from './store.js';
@@ -23,7 +25,8 @@ function setSetting(key, value) {
 }
 
 const envUrl = () => (process.env.DISCORD_WEBHOOK_URL || '').trim() || null;
-export const webhookUrl = () => getSetting('discord_webhook') || envUrl();
+// Staging: only the environment's webhook (its own test channel), never the one stored in an imported database
+export const webhookUrl = () => STAGING ? envUrl() : getSetting('discord_webhook') || envUrl();
 export const sendTime = () => getSetting('discord_time') || DEFAULT_TIME;
 
 export function checkWebhook(v) {
@@ -36,17 +39,23 @@ const hint = url => { const m = url && url.match(WEBHOOK_RE); return m ? `…/we
 
 // What Nastavitve shows
 export function discordConfig() {
-  const own = getSetting('discord_webhook'), env = envUrl();
+  const own = getSetting('discord_webhook'), env = envUrl(), url = webhookUrl();
   return {
-    hint: hint(own || env),
-    source: own ? 'nastavitve' : env ? 'env' : null,
+    hint: hint(url),
+    source: !url ? null : STAGING || !own ? 'env' : 'nastavitve',
     env: !!env,
+    staging: STAGING,
+    ignored: STAGING && !!own,   // staging: a webhook from an imported database, never used
     time: sendTime(),
     last_sent: getSetting('discord_last_sent'),
   };
 }
 export function saveDiscordConfig(body) {
-  if ('url' in body) setSetting('discord_webhook', checkWebhook(body.url));
+  if ('url' in body) {
+    const url = checkWebhook(body.url);
+    if (url && STAGING) throw new HttpError(400, 'Na stagingu se webhook nastavi samo s spremenljivko DISCORD_WEBHOOK_URL (Portainer → stack)');
+    setSetting('discord_webhook', url);
+  }
   if ('time' in body) setSetting('discord_time', hhmm('Čas pošiljanja')(body.time));
   return discordConfig();
 }
@@ -123,7 +132,7 @@ function checkLines(check) {
 
 export function buildMessages(dayLabel, list, { test = false, check } = {}) {
   const unconfirmed = list.filter(c => !(c.confirmed || c.done)).length;
-  const head = `${test ? '🧪 *Testno sporočilo*\n' : ''}📅 **Predstavitve — ${esc(dayLabel)}**`;
+  const head = `${STAGING ? '🚧 **[STAGING]** ' : ''}${test ? '🧪 *Testno sporočilo*\n' : ''}📅 **Predstavitve — ${esc(dayLabel)}**`;
   if (!list.length) return [{ content: `${head}\nTa dan ni načrtovanih predstavitev.`, embeds: [] }];
   const summary = `${list.length} ${list.length === 1 ? 'predstavitev' : list.length === 2 ? 'predstavitvi' : list.length <= 4 ? 'predstavitve' : 'predstavitev'}` +
     (unconfirmed ? `, od tega **${unconfirmed} nepotrjen${unconfirmed === 1 ? 'a' : unconfirmed === 2 ? 'i' : unconfirmed <= 4 ? 'e' : 'ih'}** ⚠️` : ', vse potrjene ✅');
@@ -144,7 +153,7 @@ async function post(url, message) {
     const res = await fetch(url + '?wait=true', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'User-Agent': 'predstavitve-discord' },
-      body: JSON.stringify({ username: 'Predstavitve', allowed_mentions: { parse: [] }, ...message }),
+      body: JSON.stringify({ username: STAGING ? 'Predstavitve [STAGING]' : 'Predstavitve', allowed_mentions: { parse: [] }, ...message }),
       signal: AbortSignal.timeout(15000),
     });
     if (res.ok) return;

@@ -36,8 +36,9 @@ Volume `predstavitve-data` = databases + backups — keep it when redeploying.
 
 **Staging:** `master` is staging, `release` is production. A second stack from `refs/heads/master` with compose path
 `docker-compose.staging.yml` runs container `predstavitve-staging` with its own volume `predstavitve-staging-data`
-(proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there and clear its Discord
-webhook in Nastavitve.
+(proxy host → `http://predstavitve-staging:3000`). Import a copy of a production `.db` there. Staging never uses the
+Discord webhook stored in a database: it posts only to its own `DISCORD_WEBHOOK_URL` stack variable (e.g. a separate
+test channel), and its messages are marked `[STAGING]`.
 Staging sets `STAGING=1`, which allows a **simulated date / time**: open the page with `?time=2026-12-03T14:52`
 (e.g. `https://STAGING_DOMAIN/?time=2026-12-03T14:52#minili` or `…/#minili?time=2026-12-03T14:52`). The tab remembers
 it (sessionStorage) until "Nazaj na pravi čas" or an empty `time=`. Every API request from that page sends `X-Sim-Now` and
@@ -173,7 +174,9 @@ If v.sync.si can't be reached, the message is still sent with a note. **Preveri 
 shows the same check in Nastavitve without posting anything.
 
 The webhook URL is `setting.discord_webhook` (per round, copied to a new round) or, when that is empty, the
-`DISCORD_WEBHOOK_URL` environment variable (docker-compose passes it from a Portainer stack variable). Only
+`DISCORD_WEBHOOK_URL` environment variable (docker-compose passes it from a Portainer stack variable). On staging
+(`STAGING=1`) only the environment variable is used (Nastavitve can't set one there, a stored one is ignored and can only
+be removed), so an imported production database never posts to the real channel; staging messages say `[STAGING]`. Only
 `https://discord.com/api/webhooks/…` URLs are accepted, and pages see just the end of it (`GET /api/discord`).
 **Pošlji test zdaj** (`POST /api/discord/test`, `{ day_id, url }`) posts a chosen day right away, marked as a test; a URL
 typed in the field is tried without saving it. `PUT /api/discord` saves `{ url, time }`.

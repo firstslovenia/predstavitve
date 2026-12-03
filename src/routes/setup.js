@@ -143,6 +143,6 @@ route('POST', '/api/discord/test', async (_, body) => {
   const days = daysWithDates(), today = localNow().slice(0, 10);
   const day = body.day_id ? days.find(d => d.id === int(body.day_id)) : days.find(d => d.iso === today);
   if (body.day_id && !day) throw new HttpError(404, 'Dan ne obstaja');
-  const url = checkWebhook(body.url) || webhookUrl();
+  const url = (!STAGING && checkWebhook(body.url)) || webhookUrl();   // staging: only the environment's webhook
   return sendDay(day || { id: -1, label: `danes (${today.slice(8, 10).replace(/^0/, '')}. ${today.slice(5, 7).replace(/^0/, '')}.)` }, { test: true, url });
 });
