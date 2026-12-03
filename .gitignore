@@ -13,3 +13,4 @@ data/
 
 # school data from the spreadsheet (teachers, classes, slots) — kept local, not in git
 db/seed.sql
+commit.json

@@ -10,7 +10,10 @@
 # a database (an imported production one never gets staging messages): it posts only to DISCORD_WEBHOOK_URL below.
 services:
   predstavitve-staging:
-    build: .
+    build:
+      context: .
+      args:
+        COMMIT_REF: master   # the header shows this branch's commit at build time (Dockerfile, src/config.js)
     image: predstavitve-staging:latest
     pull_policy: build       # rebuild the image on every deploy / "Pull and redeploy"
     container_name: predstavitve-staging

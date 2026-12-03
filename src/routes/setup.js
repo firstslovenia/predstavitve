@@ -5,7 +5,7 @@ import { createRound, currentRound, deleteRound, exportCurrent, importCurrent, l
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
 import { checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendDay, webhookUrl } from '../discord.js';
-import { STAGING, localNow, simNow } from '../config.js';
+import { COMMIT, STAGING, localNow, simNow } from '../config.js';
 
 // Everything the pages need for their dropdowns and headers
 route('GET', '/api/meta', () => ({
@@ -21,6 +21,7 @@ route('GET', '/api/meta', () => ({
   n_passed: passedSlots().filter(c => !c.done).length,
   now: localNow(),        // the time the server worked with ("YYYY-MM-DDTHH:MM")
   staging: STAGING,
+  commit: COMMIT,          // git commit the server runs from (null when unknown)
   simulated: !!simNow(),  // staging only: this page simulates a time (?time= → X-Sim-Now)
 }));
 

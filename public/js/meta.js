@@ -8,9 +8,13 @@ export let meta = { settings: { max_periods: 14, max_alternatives: 3, max_presen
 export async function loadMeta() {
   meta = await get('/api/meta');
   setPref('round', meta.round.id);
-  document.title = `Predstavitve — ${meta.round.name}`;
+  document.title = `${meta.staging ? '[STAGING] ' : ''}Predstavitve — ${meta.round.name}`;
   document.getElementById('teachers').replaceChildren(...meta.teachers.map(t => el('option', { value: t })));
   document.getElementById('round').replaceChildren(...meta.rounds.map(r => el('option', { value: r.id, selected: r.id === meta.round.id }, r.name)));
+  const badge = document.getElementById('staging');
+  badge.hidden = !meta.staging;
+  badge.replaceChildren('STAGING', meta.commit ? el('a', { class: 'commit', href: `https://github.com/firstslovenia/predstavitve/commit/${meta.commit}`,
+    target: '_blank', rel: 'noopener', title: `Commit ${meta.commit}` }, meta.commit.slice(0, 7)) : '');
   simBanner();
   document.querySelector('nav a[href="#minili"]')?.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
 }

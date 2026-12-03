@@ -1,5 +1,6 @@
 // Paths and small helpers shared by the server modules
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,6 +14,24 @@ export const ROUNDS_FILE = path.join(DATA_DIR, 'rounds.json');
 export const SCHEMA_FILE = path.join(ROOT, 'db', 'schema.sql');
 export const SEED_FILE = path.join(ROOT, 'db', 'seed.sql');   // school data from the spreadsheet; optional, not in git
 export const PUBLIC_DIR = path.join(ROOT, 'public');
+
+// The git commit the app runs from (shown on staging): env GIT_COMMIT, else commit.json (the Docker build saves GitHub's
+// answer for the branch there), else read from .git (local checkout); null when unknown
+function gitCommit() {
+  const sha = s => (/^[0-9a-f]{40}$/.test(s || '') ? s : null);
+  if (process.env.GIT_COMMIT) return process.env.GIT_COMMIT.trim() || null;
+  try { const c = sha(JSON.parse(readFileSync(path.join(ROOT, 'commit.json'), 'utf8')).sha); if (c) return c; } catch { /* no file */ }
+  try {
+    const dir = path.join(ROOT, '.git'), read = f => readFileSync(path.join(dir, f), 'utf8').trim();
+    const head = read('HEAD');
+    if (!head.startsWith('ref: ')) return sha(head);
+    const ref = head.slice(5);
+    if (existsSync(path.join(dir, ref))) return sha(read(ref));
+    const line = read('packed-refs').split('\n').find(l => l.endsWith(' ' + ref));
+    return sha(line?.split(' ')[0]);
+  } catch { return null; }
+}
+export const COMMIT = gitCommit();
 
 const pad = n => String(n).padStart(2, '0');
 const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
