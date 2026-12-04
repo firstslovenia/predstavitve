@@ -64,6 +64,8 @@ main { padding: 12px; }
 .now-foot { margin-top: 8px; font-size: 13px; opacity: .85; }
 .now-stanje { padding: 1px 6px; border-radius: 4px; }
 .now-soon { border-style: dashed; }
+.now-comment { margin-top: 10px; padding: 8px 12px; border-radius: 6px; border-left: 5px solid var(--link); background: var(--bg); font-size: 22px; font-weight: 600; white-space: pre-wrap; }
+.now-comment.alert { border-left-color: #e74c3c; }
 .now-starts { font-size: 18px; font-weight: 700; margin-bottom: 6px; color: var(--link); }
 
 table { border-collapse: collapse; margin-bottom: 12px; }
@@ -78,6 +80,8 @@ td input:focus, td select:focus { border-color: var(--link); background: var(--f
 td input.num { width: 3.5em; }
 td input.room { width: 4.5em; }
 td input.subj { width: 4.5em; }
+td input.comment { width: 9em; }
+td input.comment.alert { color: #e74c3c; font-weight: 700; }
 td input.flag { width: 2.5em; text-align: center; }
 td.num { text-align: right; }
 .wide { min-width: 11em; }
@@ -256,7 +260,7 @@ html[data-theme="aurora"] nav a.active {
 
 /* Tables: dark glass with a faint violet glow */
 html[data-theme="aurora"] .now-card { background: rgba(18, 16, 48, .55); border-color: #7c6bff; box-shadow: 0 0 24px rgba(124, 107, 255, .45); }
-html[data-theme="aurora"] .now-presenters { background: rgba(5, 3, 30, .5); }
+html[data-theme="aurora"] .now-presenters, html[data-theme="aurora"] .now-comment { background: rgba(5, 3, 30, .5); }
 html[data-theme="aurora"] table { background: rgba(18, 16, 48, .55); box-shadow: 0 0 0 1px rgba(139, 120, 255, .25), 0 10px 40px rgba(5, 3, 30, .6); }
 html[data-theme="aurora"] th { color: #d9d4ff; }
 html[data-theme="aurora"] thead th { background: linear-gradient(180deg, #221e52, #19173d); }

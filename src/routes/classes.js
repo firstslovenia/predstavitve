@@ -57,15 +57,23 @@ route('POST', '/api/classes/:code/done', ({ code }) => {
 });
 
 // ---- slot options (primarna opcija + alternative) ----
+const commentText = v => {
+  const s = text(v);
+  if (s && s.length > 1000) throw new HttpError(400, 'Komentar je predolg (največ 1000 znakov)');
+  return s;
+};
 route('PUT', '/api/classes/:code/options/:n', ({ code, n }, body) => {
   const no = int(n), { max_alternatives, max_periods } = settings();
   if (no === null || no < 0 || no > max_alternatives) throw new HttpError(400, `Opcija mora biti med 0 in ${max_alternatives}`);
   const period = int(body.period);
   if (period !== null && (period < 0 || period > max_periods)) throw new HttpError(400, `Ura mora biti med 0 in ${max_periods}`);
-  const { row, willing } = moveClassSlot(code, () => one(`INSERT INTO slot_option(class_code, option_no, day_id, period, room, subject, teacher)
-    VALUES ($1, $2, $3, $4, $5, $6, $7)
-    ON CONFLICT (class_code, option_no) DO UPDATE SET day_id = $3, period = $4, room = $5, subject = $6, teacher = $7
-    RETURNING *`, [code, no, int(body.day_id), period, text(body.room), text(body.subject), text(body.teacher)]));
+  // comment: only changed when the body has it ('!…' = Discord alert 10 minutes before the presentation)
+  const comment = 'comment' in body ? commentText(body.comment) : undefined;
+  const { row, willing } = moveClassSlot(code, () => one(`INSERT INTO slot_option(class_code, option_no, day_id, period, room, subject, teacher, comment)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+    ON CONFLICT (class_code, option_no) DO UPDATE SET day_id = $3, period = $4, room = $5, subject = $6, teacher = $7,
+      comment = CASE WHEN $9 THEN $8 ELSE comment END
+    RETURNING *`, [code, no, int(body.day_id), period, text(body.room), text(body.subject), text(body.teacher), comment ?? null, comment !== undefined ? 1 : 0]));
   return { ...row, willing };
 });
 
@@ -113,7 +121,7 @@ route('POST', '/api/classes/import-rur', async () => {
       if (!mine.length) { res.noRur.push(code); continue; }
       const options = q('SELECT * FROM slot_option WHERE class_code = $1', [code]);
       const isEmpty = n => { const o = options.find(x => x.option_no === n);
-        return !o || [o.day_id, o.period, o.room, o.subject, o.teacher].every(v => v === null); };
+        return !o || [o.day_id, o.period, o.room, o.subject, o.teacher, o.comment].every(v => v === null); };
       let changed = false;
       for (const s of mine) {
         if (options.some(o => o.day_id === s.day_id && o.period === s.period)) { res.existing++; continue; }
@@ -174,7 +182,7 @@ route('GET', '/api/unconfirmed-at', async (_, __, query) => {
   const options = q('SELECT class_code, option_no FROM slot_option WHERE day_id = $1 AND period = $2', [dayId, period]);
   const filled = q(`SELECT c.code, count(o.option_no) AS used FROM class c
     LEFT JOIN slot_option o ON o.class_code = c.code AND o.option_no < $1
-      AND NOT (o.day_id IS NULL AND o.period IS NULL AND o.room IS NULL AND o.subject IS NULL AND o.teacher IS NULL)
+      AND NOT (o.day_id IS NULL AND o.period IS NULL AND o.room IS NULL AND o.subject IS NULL AND o.teacher IS NULL AND o.comment IS NULL)
     GROUP BY c.code`, [settings().max_alternatives + 1]);
   const n = settings().max_alternatives + 1;
   const tt = classes.length ? await hourTimetable(dayId, period, classes.map(c => c.code)) : {};
@@ -212,7 +220,7 @@ route('POST', '/api/classes/:code/assign', async ({ code }, body) => {
   const { row, willing } = moveClassSlot(code, () => {
     if (!opt) {
       const used = q('SELECT * FROM slot_option WHERE class_code = $1', [code]);
-      const isEmpty = i => { const o = used.find(x => x.option_no === i); return !o || [o.day_id, o.period, o.room, o.subject, o.teacher].every(v => v === null); };
+      const isEmpty = i => { const o = used.find(x => x.option_no === i); return !o || [o.day_id, o.period, o.room, o.subject, o.teacher, o.comment].every(v => v === null); };
       const no = Array.from({ length: max_alternatives + 1 }, (_, i) => i).find(isEmpty);
       if (no === undefined) throw new HttpError(400, `${code} nima nobene prazne opcije — sprosti eno na Termini ali povečaj "Največ alternativ" v Nastavitvah`);
       addedTeachers = addMissingTeachers(fill.opts || []);

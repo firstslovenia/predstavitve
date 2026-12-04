@@ -33,6 +33,8 @@ export default async function pageMinili(root) {
             el('div', { class: 'now-top' },
               field('room', 'Učilnica', txt(r.room)), field('teacher', 'Profesor', txt(r.teacher)), field('subject', 'Predmet', txt(r.subject))),
             field('presenters', 'Predavatelji', r.presenters || el('span', { class: 'status' }, 'brez predavateljev')),
+            ...(r.comment ? [el('div', { class: 'now-comment' + (/^\s*!/.test(r.comment) ? ' alert' : '') },
+              /^\s*!/.test(r.comment) ? '❗ ' : '💬 ', r.comment.trim().replace(/^!\s*/, ''))] : []),
             el('div', { class: 'now-foot' }, `${r.code} · ${when(r)} `, r.stanje ? stanje : ''));
         }))
       : el('p', {}, 'Trenutno ne poteka nobena predstavitev.')];

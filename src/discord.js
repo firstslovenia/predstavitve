@@ -6,6 +6,8 @@
 // Nothing is posted on a day without presentations.
 // Before posting, the day's slots are checked against v.sync.si (src/timetablecheck.js): mismatches (cancelled lesson,
 // other room / subject / teacher, other bell times) are listed in the message, a failed check is only a note.
+// Comments of the chosen slots are shown in the message. A comment starting with '!' is also posted on its own 10 minutes
+// before the presentation starts (once: discord_alert keeps what was sent; always by the real time, like the daily job).
 import { STAGING, localNow, realNow } from './config.js';
 import { HttpError, hhmm } from './http.js';
 import { inRound, listRounds } from './rounds.js';
@@ -67,7 +69,7 @@ export const daysWithDates = (today = localNow().slice(0, 10)) =>
 // Presentations whose chosen slot is on the given day, with presenters
 export function presentationsOn(dayId) {
   const times = new Map(q('SELECT period, start_time, end_time FROM period_time').map(t => [t.period, t]));
-  const classes = q(`SELECT v.code, v.day_label, v.period, v.room, v.subject, v.teacher, v.stanje, v.status,
+  const classes = q(`SELECT v.code, v.day_label, v.period, v.room, v.subject, v.teacher, v.comment, v.stanje, v.status,
         COALESCE(s.confirmed, 0) AS confirmed, COALESCE(s.done, 0) AS done
       FROM v_class v LEFT JOIN stanje s ON s.label = v.stanje
       WHERE v.day_id = $1 AND v.period IS NOT NULL ORDER BY v.period, v.sort_order, v.code`, [dayId]);
@@ -78,6 +80,10 @@ export function presentationsOn(dayId) {
                    WHERE class_code = $1 AND name IS NOT NULL ORDER BY position, id`, [c.code]),
   }));
 }
+
+// '!' at the start of a comment: posted to Discord 10 minutes before the presentation. Shown without the '!'.
+export const isAlert = comment => /^\s*!/.test(comment || '');
+export const commentText = comment => String(comment ?? '').trim().replace(/^!\s*/, '');
 
 // ---- the message ----
 const esc = s => String(s ?? '').replace(/([\\*_~`|>[\]])/g, '\\$1').replace(/@/g, '@\u200b');
@@ -103,6 +109,7 @@ function embedOf(c, issues, checked) {
     confirmed ? `✅ Potrjeno${c.stanje ? ` · ${esc(c.stanje)}` : ''}`
       : `⚠️ **NEPOTRJENO**${c.stanje ? ` · stanje: ${esc(c.stanje)}` : ' · brez stanja'}`,
     where && `📍 ${where}`,
+    c.comment && commentText(c.comment) && `${isAlert(c.comment) ? '❗' : '💬'} ${esc(commentText(c.comment))}`,
     '',
     c.presenters.length ? `👥 **Predvideni dijaki (${c.presenters.length})**` : '👥 Ni predvidenih dijakov',
     ...c.presenters.map(presenterLine),
@@ -188,6 +195,65 @@ export async function previewCheck(day) {
   return { day: day.label, presentations: list.length, ...checkSummary(await checkDay(day, list)) };
 }
 
+// ---- '!' comments: an alert 10 minutes before the presentation ----
+export const ALERT_BEFORE = 10;
+// "YYYY-MM-DDTHH:MM" ↔ minutes since the epoch (computed as UTC, so no time-zone or DST shifts)
+const toMin = s => Date.parse(s + ':00Z') / 60000;
+const fromMin = m => new Date(m * 60000).toISOString().slice(0, 16);
+
+// Every '!' comment of a chosen slot on a dated day, with when its alert goes out (at), whether that is now
+// (at ≤ now < start: due) and when it was sent. now = "YYYY-MM-DDTHH:MM" (the simulated time on staging pages).
+export function alertList(now = localNow()) {
+  const n = toMin(now), sent = new Map(q('SELECT key, sent_at FROM discord_alert').map(r => [r.key, r.sent_at]));
+  const out = [];
+  for (const d of daysWithDates(now.slice(0, 10))) {
+    if (!d.iso) continue;
+    for (const c of presentationsOn(d.id)) {
+      if (!isAlert(c.comment) || !c.time?.start_time) continue;
+      const start = toMin(`${d.iso}T${c.time.start_time}`), at = start - ALERT_BEFORE;
+      const key = [c.code, d.iso, c.period, c.comment.trim()].join('|');
+      out.push({ ...c, key, date: d.iso, at: fromMin(at), starts_in: start - n, due: at <= n && n < start, sent_at: sent.get(key) || null });
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at) || a.code.localeCompare(b.code));
+}
+
+export function alertMessage(a, { test = false } = {}) {
+  const t = a.time?.end_time ? `${a.time.start_time}–${a.time.end_time}` : a.time.start_time;
+  const when = a.starts_in > 0 ? `Čez ${a.starts_in} min` : a.starts_in === 0 ? 'Zdaj' : `Pred ${-a.starts_in} min`;
+  return {
+    content: [`${STAGING ? '🚧 **[STAGING]** ' : ''}${test ? '🧪 *Testno opozorilo*' : ''}`.trim() || null,
+      `❗ **${when}: ${esc(a.code)}, ${esc(a.day_label)}, ${a.period}. ura (${t})**`,
+      `❗ ${esc(commentText(a.comment))}`].filter(Boolean).join('\n').slice(0, 2000),
+    embeds: [embedOf(a)],
+  };
+}
+
+// Post one alert now, marked as a test (the Nastavitve button); nothing is recorded
+export async function sendAlertTest(a, url = webhookUrl()) {
+  if (!url) throw new HttpError(400, 'Discord webhook ni nastavljen (Nastavitve → Discord ali DISCORD_WEBHOOK_URL)');
+  try { await post(url, alertMessage(a, { test: true })); }
+  catch (e) { throw new HttpError(502, e.name === 'TimeoutError' ? 'Discord se ni odzval' : e.message); }
+}
+
+const alertFailedAt = new Map();   // round id → time of the last failed alert
+async function alertTick(roundId) {
+  const url = webhookUrl();
+  if (!url || Date.now() - (alertFailedAt.get(roundId) || 0) < 60000) return;
+  for (const a of alertList(realNow())) {
+    if (!a.due || a.sent_at) continue;
+    try {
+      await post(url, alertMessage(a));
+      q('INSERT INTO discord_alert(key, sent_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [a.key, realNow()]);
+      console.log(`Discord: opozorilo ${a.code} ${a.date} ${a.period}. ura (runda ${roundId})`);
+    } catch (e) {
+      alertFailedAt.set(roundId, Date.now());
+      console.error(`Discord: opozorilo ni uspelo (runda ${roundId}): ${e.message}`);
+      return;
+    }
+  }
+}
+
 // ---- the daily job ----
 const minutes = hm => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5));
 const failedAt = new Map();   // round id → time of the last failed send
@@ -195,6 +261,10 @@ const busy = new Set();
 
 // Always the real time: a simulated time (staging ?time=) never posts to Discord
 async function tick(roundId) {
+  await alertTick(roundId).catch(e => console.error('Discord:', e.message));
+  await dailyTick(roundId);
+}
+async function dailyTick(roundId) {
   const now = realNow(), today = now.slice(0, 10), late = minutes(now.slice(11)) - minutes(sendTime());
   if (late < 0 || late > WINDOW_MIN || getSetting('discord_last_sent') === today) return;
   const url = webhookUrl();

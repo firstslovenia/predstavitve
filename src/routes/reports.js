@@ -68,7 +68,7 @@ route('GET', '/api/missing-excuses', (_, __, query) => missingExcuses(query.get(
 function datedSlots() {
   const now = localNow(), today = now.slice(0, 10);
   const times = new Map(q('SELECT period, start_time, end_time FROM period_time').map(t => [t.period, t]));
-  const rows = q(`SELECT v.code, v.sort_order, v.day_label, v.day_sort, v.period, v.room, v.subject, v.teacher, v.stanje,
+  const rows = q(`SELECT v.code, v.sort_order, v.day_label, v.day_sort, v.period, v.room, v.subject, v.teacher, v.comment, v.stanje,
       v.n_presenters, v.status, COALESCE(s.done, 0) AS done,
       (SELECT group_concat(p.student_name, ', ') FROM presenter p WHERE p.class_code = v.code AND p.student_name IS NOT NULL) AS presenters
     FROM v_class v LEFT JOIN stanje s ON s.label = v.stanje

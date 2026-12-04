@@ -1,9 +1,9 @@
--- Predstavitve po razredih — SQLite schema (version 8)
+-- Predstavitve po razredih — SQLite schema (version 9)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 8;
+PRAGMA user_version = 9;
 
 -- Which round this database belongs to (one row). Checked when a .db file is imported into a round.
 CREATE TABLE round_info (
@@ -85,6 +85,7 @@ CREATE TABLE slot_option (
   room TEXT,
   subject TEXT,
   teacher TEXT REFERENCES teacher(name) ON UPDATE CASCADE ON DELETE SET NULL,
+  comment TEXT,   -- shown on Termini, in the daily Discord message and on Trenutno poteka; '!…' = Discord alert 10 min before
   PRIMARY KEY (class_code, option_no)
 );
 
@@ -141,13 +142,20 @@ CREATE TABLE email_template (
   body TEXT NOT NULL
 );
 
+-- '!' comments already posted to Discord 10 minutes before their presentation (one row per alert, never sent twice).
+-- key = class | date | period | comment, so a moved slot or a changed comment is a new alert. Belongs to the round.
+CREATE TABLE discord_alert (
+  key TEXT PRIMARY KEY,
+  sent_at TEXT NOT NULL
+);
+
 -- ==== VIEWS ====
 
 -- Each class with its chosen slot (columns D–H of "Predstavitve(editdijaki)").
 CREATE VIEW v_class_slot AS
 SELECT c.code, c.sort_order, c.stanje, c.chosen_option,
        s.day_id, d.label AS day_label, d.sort_order AS day_sort,
-       s.period, s.room, s.subject, s.teacher
+       s.period, s.room, s.subject, s.teacher, s.comment
 FROM class c
 LEFT JOIN slot_option s ON s.class_code = c.code AND s.option_no = c.chosen_option
 LEFT JOIN day d ON d.id = s.day_id;

@@ -4,7 +4,7 @@ import { SETTINGS, one, q, settings, teacherNames, tx } from '../store.js';
 import { createRound, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
-import { checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendDay, webhookUrl } from '../discord.js';
+import { alertList, checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendAlertTest, sendDay, webhookUrl } from '../discord.js';
 import { COMMIT, STAGING, localNow, simNow } from '../config.js';
 
 // Everything the pages need for their dropdowns and headers
@@ -146,4 +146,20 @@ route('POST', '/api/discord/test', async (_, body) => {
   if (body.day_id && !day) throw new HttpError(404, 'Dan ne obstaja');
   const url = (!STAGING && checkWebhook(body.url)) || webhookUrl();   // staging: only the environment's webhook
   return sendDay(day || { id: -1, label: `danes (${today.slice(8, 10).replace(/^0/, '')}. ${today.slice(5, 7).replace(/^0/, '')}.)` }, { test: true, url });
+});
+
+// '!' comments (Discord alert 10 minutes before the presentation): when each goes out, whether it is due now and when it
+// was sent. "Now" is the simulated time on a staging page (?time=), so the list shows what the scheduler would do then.
+const alertRow = a => ({ key: a.key, code: a.code, day_label: a.day_label, date: a.date, period: a.period,
+  start_time: a.time.start_time, end_time: a.time.end_time, comment: a.comment, at: a.at, due: a.due, sent_at: a.sent_at });
+route('GET', '/api/discord/alerts', () => ({ now: localNow(), alerts: alertList().map(alertRow) }));
+// Test: post alerts now, marked as tests and not recorded (the real one still goes out on time). { key } = that alert,
+// otherwise every alert due at "now" (the simulated time on staging). The URL in the body is tried without saving it.
+route('POST', '/api/discord/alerts/test', async (_, body) => {
+  const all = alertList();
+  const list = body.key ? all.filter(a => a.key === body.key) : all.filter(a => a.due);
+  if (body.key && !list.length) throw new HttpError(404, 'Tega opozorila ni več (komentar ali termin se je spremenil)');
+  const url = (!STAGING && checkWebhook(body.url)) || webhookUrl();
+  for (const a of list) await sendAlertTest(a, url);
+  return { now: localNow(), sent: list.map(alertRow) };
 });

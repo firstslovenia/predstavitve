@@ -3,6 +3,8 @@ import { el, input, legend, select, teacherInput, toast, txt } from '../dom.js';
 import { api, enc, get } from '../api.js';
 import { loadMeta, meta, optionLabels, optionName, paintColor, stanjeInfo, stanjeLabels, willingText, willingToast } from '../meta.js';
 
+const COMMENT_HINT = 'Komentar: v jutranjem Discord sporočilu in na Trenutno poteka. Začni z ! in pošlje se na Discord še 10 min pred predstavitvijo.';
+
 export default async function pageTermini(root) {
   const classes = await get('/api/classes');
   const dayOpts = [['', ''], ...meta.days.map(d => [d.id, d.label])];
@@ -39,7 +41,7 @@ export default async function pageTermini(root) {
     const save = async (n, field, value) => {
       const o = c.options[n];
       o[field] = value;
-      const r = await api('PUT', `${url}/options/${n}`, { day_id: o.day_id, period: o.period, room: o.room, subject: o.subject, teacher: o.teacher });
+      const r = await api('PUT', `${url}/options/${n}`, { day_id: o.day_id, period: o.period, room: o.room, subject: o.subject, teacher: o.teacher, comment: o.comment });
       const note = willingText(c.code, r.willing);
       delete r.willing;
       Object.assign(o, r);
@@ -58,13 +60,17 @@ export default async function pageTermini(root) {
         room: input(o.room, v => save(n, 'room', v), { class: 'room' }),
         subject: input(o.subject, v => save(n, 'subject', v), { class: 'subj' }),
         teacher: teacherInput(o.teacher, v => save(n, 'teacher', v)),
+        comment: input(o.comment, v => {
+          f.comment.classList.toggle('alert', /^\s*!/.test(v)); f.comment.title = v.trim() || COMMENT_HINT;
+          return save(n, 'comment', v);
+        }, { class: 'comment' + (/^\s*!/.test(o.comment || '') ? ' alert' : ''), placeholder: 'komentar', title: o.comment || COMMENT_HINT }),
       };
       const cells = [
         el('td', {}, select(dayOpts, o.day_id, v => save(n, 'day_id', v))),
         el('td', { class: 'nowrap' }, input(o.period, v => save(n, 'period', v), { class: 'num', type: 'number', min: 0, max: meta.settings.max_periods }),
           el('button', { class: 'mini', title: 'Učilnico, predmet in učitelja preberi iz urnika oddelka na v.sync.si',
             onclick: () => (o.day_id && o.period !== null && o.period !== undefined ? fill(n) : toast('Najprej izberi dan in uro')) }, '↻')),
-        el('td', {}, f.room), el('td', {}, f.subject), el('td', {}, f.teacher),
+        el('td', {}, f.room), el('td', {}, f.subject), el('td', {}, f.teacher), el('td', {}, f.comment),
       ];
       optCells.push(cells); tr.append(...cells);
     });
@@ -99,15 +105,16 @@ export default async function pageTermini(root) {
   root.replaceChildren(
     el('h2', {}, 'Termini po oddelkih'),
     el('p', {}, 'Oddelke dodajaš in brišeš v ', el('a', { href: '#nastavitve' }, 'Nastavitvah'), '; tam nastaviš tudi število alternativ, ure in barve stanj. ' +
-      'Ko izbereš dan in uro, se učilnica, predmet in učitelj izpolnijo iz urnika oddelka na v.sync.si (↻ jih prebere znova).'),
+      'Ko izbereš dan in uro, se učilnica, predmet in učitelj izpolnijo iz urnika oddelka na v.sync.si (↻ jih prebere znova). ' +
+      'Komentar izbrane opcije je v jutranjem Discord sporočilu in na Trenutno poteka; če se začne z ! (rdeč), se na Discord pošlje še 10 minut pred predstavitvijo.'),
     el('div', { class: 'controls' }, el('button', { onclick: importRur,
       title: 'Razredne ure vseh oddelkov na dnevih predstavitev vpiše v prve prazne opcije' }, 'Vnesi razredne ure (RUR) z v.sync.si')),
     report,
     el('table', {},
       el('thead', {},
         el('tr', {}, el('th', { rowspan: 2 }, 'Oddelek'), el('th', { rowspan: 2 }, 'Stanje'), el('th', { rowspan: 2 }, 'Izbrana opcija'),
-          groupHead.map(h => el('th', { colspan: 5 }, h))),
-        el('tr', {}, groupHead.map(() => ['Dan', 'Ura', 'Učilnica', 'Predmet to uro', 'Učitelj'].map(h => el('th', {}, h))))),
+          groupHead.map(h => el('th', { colspan: 6 }, h))),
+        el('tr', {}, groupHead.map(() => ['Dan', 'Ura', 'Učilnica', 'Predmet to uro', 'Učitelj', 'Komentar'].map(h => el('th', {}, h))))),
       el('tbody', {}, classes.map(row))),
     legend([['chosen', 'Izbrana opcija (ta termin velja)'], ['chosen confirmed', 'Izbrana opcija, stanje je potrjeno (krepko)'],
       ['opt-primary', 'Izbrana: primarna opcija'], ['opt-alt', 'Izbrana: alternativa'], ['opt-none', 'Rabimo najdit alternativo']]));
