@@ -2,7 +2,7 @@
 // as a day × period grid. Clicking an hour lists the students (class, lesson then, presentations they already have)
 // and the unconfirmed classes with their lesson at that hour (v.sync.si); "Dodeli to uro" makes it the class's slot.
 import { el, legend, toast, txt } from '../dom.js';
-import { api, get, pref, setPref } from '../api.js';
+import { api, get, hashParams, pref, setPref } from '../api.js';
 import { meta, periodCell, periodTime, periods, willingText } from '../meta.js';
 
 const dijakov = n => `${n} ${n % 100 === 1 ? 'dijak' : n % 100 === 2 ? 'dijaka' : [3, 4].includes(n % 100) ? 'dijaki' : 'dijakov'}`;
@@ -21,6 +21,34 @@ export default async function pageManjkam(root) {
   // The students of one hour: name (opens their timetable on Dijaki at that hour), class, lesson then, flags
   // Unconfirmed classes (stanje not potrjeno / opravljeno) and what they have at that hour, with "Dodeli to uro"
   let hourReq = 0;
+
+  // ?admin=true (undocumented): every student and what they have at the clicked hour
+  const admin = [hashParams(), new URLSearchParams(location.search)].some(x => x.get('admin') === 'true');
+  let allReq = 0;
+  async function allStudentsSection(day, p, box, open) {
+    const req = ++allReq;
+    let rows;
+    try { rows = await get(`/api/students-at?day_id=${day.id}&period=${p}`); } catch { return; }
+    if (req !== allReq) return;
+    const lesson = r => r.subject === '/' ? 'prosto'
+      : r.subject ? txt(r.subject)
+      : r.alternatives ? JSON.parse(r.alternatives).map(a => a.subject).join(' / ') + ' (ni izbrano)'
+      : el('span', { class: 'check-hint' }, r.imported ? '' : 'ni urnika');
+    const flag = v => v === 1 ? '1' : v === 0 ? '0' : '';
+    box.replaceChildren(
+      el('h4', {}, `Vsi dijaki ob tej uri (${rows.length})`),
+      el('table', { class: 'willing-list' },
+        el('thead', {}, el('tr', {}, ['Ime Priimek', 'Oddelek', 'Predmet', 'Profesor', 'J', 'opr.', 'manjkam', 'Predstavlja'].map(h => el('th', {}, h)))),
+        el('tbody', {}, rows.map(r => el('tr', { class: r.opravicilo === 1 || r.subject === '/' ? 'c-green' : r.jaka === 1 ? 'c-yellow' : r.jaka === 0 ? 'c-lav' : '' },
+          el('td', {}, el('a', { href: '#dijaki', title: 'Odpri urnik dijaka pri tej uri', onclick: e => { e.preventDefault(); open(r); } }, r.name)),
+          el('td', {}, txt(r.student_class)),
+          el('td', {}, lesson(r)),
+          el('td', {}, txt(r.teacher)),
+          el('td', {}, flag(r.jaka)),
+          el('td', {}, flag(r.opravicilo)),
+          el('td', {}, r.willing ? '✓' : ''),
+          el('td', {}, r.presenting ? el('span', { class: 'pres' }, r.presenting.split(', ').map(c => el('b', {}, '▶ ' + c))) : ''))))));
+  }
   async function unconfirmedSection(day, p, box) {
     const req = ++hourReq;
     box.replaceChildren(el('h4', {}, 'Nepotrjeni oddelki ob tej uri'), el('p', { class: 'check-hint' }, 'Berem urnike z v.sync.si …'));
@@ -85,8 +113,9 @@ export default async function pageManjkam(root) {
     if (!day) { panel.replaceChildren(el('p', { class: 'check-hint' }, 'Klikni uro v urniku, da vidiš dijake.')); return; }
     const rows = at(willing, d, p), pres = at(schedule, d, p);
     const box = el('div', { class: 'unconfirmed' });
+    const allBox = el('div', { class: 'unconfirmed' });
     const open = r => { setPref('dijaki.sel', r.name); setPref('dijaki.focus', key); location.hash = '#dijaki'; };
-    panel.replaceChildren(
+    panel.replaceChildren(...[   // replaceChildren would print false as text
       el('h3', {}, `${day.label}, ${p}. ura${periodTime(p) ? ` (${periodTime(p)})` : ''}`),
       el('p', {}, rows.length ? `Pripravljenih manjkati: ${dijakov(rows.length)}.` : 'Ob tej uri ni nihče pripravljen manjkati.'),
       pres.length > 0 && el('p', {}, 'Predstavitve ob tej uri: ',
@@ -99,7 +128,9 @@ export default async function pageManjkam(root) {
           el('td', {}, r.subject === '/' ? 'prosto' : txt(r.subject)),
           el('td', {}, txt(r.teacher)),
           el('td', {}, r.presenting ? el('span', { class: 'pres' }, r.presenting.split(', ').map(c => el('b', {}, '▶ ' + c))) : ''))))),
-      box);
+      admin && allBox,
+      box].filter(Boolean));
+    if (admin) allStudentsSection(day, p, allBox, open);
     unconfirmedSection(day, p, box);
   }
 

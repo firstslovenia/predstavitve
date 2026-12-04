@@ -20,6 +20,20 @@ route('GET', '/api/willing', () =>
      WHERE l.willing = 1
      ORDER BY st.student_class IS NULL, st.student_class, l.student_name`));
 
+// Kdo lahko manjka, admin view (?admin=true): every student and what they have at one hour (lesson, flags, presentations).
+// subject '/' = free (empty hour of an imported timetable); alternatives = unchosen parallel groups (JSON); no row and
+// never imported = unknown (subject null).
+route('GET', '/api/students-at', (_, __, query) => {
+  const day = Number(query.get('day_id')), period = Number(query.get('period'));
+  return q(`SELECT st.name, st.student_class, st.imported_at IS NOT NULL AS imported,
+                   COALESCE(l.subject, CASE WHEN st.imported_at IS NOT NULL AND l.alternatives IS NULL THEN '/' END) AS subject,
+                   l.teacher, l.alternatives, l.jaka, l.opravicilo, COALESCE(l.willing, 0) AS willing,
+                   (SELECT group_concat(p.class_code, ', ') FROM presenter p JOIN v_class_slot v ON v.code = p.class_code
+                    WHERE p.student_name = st.name AND v.day_id = $1 AND v.period = $2) AS presenting
+              FROM student st LEFT JOIN student_lesson l ON l.student_name = st.name AND l.day_id = $1 AND l.period = $2
+             ORDER BY st.student_class IS NULL, st.student_class, st.name`, [day, period]);
+});
+
 // Sheet "UrnikDijaka": one student's presentations (vsi = 'Ne': only hours with Jaka = 1)
 route('GET', '/api/student-schedule', (_, __, query) =>
   q(`SELECT class_code, day_id, period, room, profesor, jaka, n_presenters, status
