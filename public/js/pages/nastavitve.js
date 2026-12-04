@@ -20,7 +20,7 @@ const delButton = (question, url, done) => el('button', { class: 'del', onclick:
 
 export default async function pageNastavitve(root) {
   const reload = async () => { await loadMeta(); pageNastavitve(root); };
-  const [rounds, classes, sig, discord] = await Promise.all([get('/api/rounds'), get('/api/classes'), get('/api/email-signature'), get('/api/discord')]);
+  const [rounds, classes, sig, discord, alerts] = await Promise.all([get('/api/rounds'), get('/api/classes'), get('/api/email-signature'), get('/api/discord'), get('/api/discord/alerts')]);
   const addForm = (label, onAdd) => {
     const i = el('input');
     return el('div', { class: 'controls' }, el('label', {}, label, i), el('button', { onclick: async () => { await onAdd(i.value); reload(); } }, 'Dodaj'));
@@ -263,7 +263,7 @@ export default async function pageNastavitve(root) {
   // ---- Discord: daily message with the day's presentations ----
   const discordSection = () => {
     const checkOut = el('div', { class: 'muted' });
-    const url = el('input', { class: 'wide', type: 'url', placeholder: 'https://discord.com/api/webhooks/…', autocomplete: 'off' });
+    const url = el('input', { id: 'discord-url', class: 'wide', type: 'url', placeholder: 'https://discord.com/api/webhooks/…', autocomplete: 'off' });
     const time = el('input', { type: 'time', value: discord.time });
     const today = now(meta.simulated).toLocaleDateString('sv-SE');   // local YYYY-MM-DD (simulated on staging with ?time=)
     const day = el('select', {}, el('option', { value: '' }, 'danes'),
@@ -321,6 +321,35 @@ export default async function pageNastavitve(root) {
         } }, 'Preveri z v.sync.si')),
       checkOut,
       el('p', {}, el('small', {}, 'Test pošlje sporočilo takoj (označeno kot testno). ' + (discord.staging ? 'Na stagingu gre vedno na webhook iz okolja.' : 'Če je zgoraj vpisan nov URL, ga test preizkusi, ne da bi ga shranil.'))),
+      ...alertSection(),
+    ];
+  };
+
+  // ---- '!' comments: Discord alert 10 minutes before the presentation ----
+  const alertSection = () => {
+    const fmt = iso => `${Number(iso.slice(8, 10))}. ${Number(iso.slice(5, 7))}. ob ${iso.slice(11, 16)}`;
+    const testAlerts = async (e, key) => {
+      e.target.disabled = true;
+      try {
+        const r = await api('POST', '/api/discord/alerts/test', { key, url: (!discord.staging && document.querySelector('#discord-url')?.value) || null }, { quiet: true });
+        toast(r.sent.length ? `Poslano testno opozorilo: ${r.sent.map(a => a.code).join(', ')}` : `Ob ${fmt(r.now)} ni nobeno opozorilo na vrsti`);
+      } catch { /* toast shown */ } finally { e.target.disabled = false; }
+    };
+    const state = a => a.sent_at ? `✓ poslano ${fmt(a.sent_at)}` : a.due ? '⏰ na vrsti zdaj' : a.at < alerts.now ? 'zamujeno (ni bilo poslano)' : 'čaka';
+    return [
+      el('h3', {}, 'Opozorila 10 min pred predstavitvijo'),
+      el('p', {}, 'Komentar izbrane opcije (Termini), ki se začne s klicajem (!), se na Discord pošlje še posebej 10 minut pred začetkom ' +
+        'predstavitve (enkrat; če se komentar ali termin spremeni, se pošlje znova). Brez klicaja je komentar le v jutranjem sporočilu in na Trenutno poteka. ' +
+        `Čas: ${fmt(alerts.now)}${meta.simulated ? ' (simuliran — pravo opozorilo vedno upošteva pravi čas)' : ''}.`),
+      alerts.alerts.length
+        ? el('table', {}, el('thead', {}, el('tr', {}, ['Oddelek', 'Termin', 'Pošlje se', 'Komentar', 'Stanje', ''].map(h => el('th', {}, h)))),
+            el('tbody', {}, alerts.alerts.map(a => el('tr', { class: a.due && !a.sent_at ? 'chosen' : null },
+              el('th', {}, a.code), el('td', {}, `${a.day_label}, ${a.period}. ura (${a.start_time}${a.end_time ? '–' + a.end_time : ''})`),
+              el('td', {}, fmt(a.at)), el('td', {}, a.comment), el('td', {}, state(a)),
+              el('td', {}, el('button', { class: 'mini', onclick: e => testAlerts(e, a.key) }, 'Pošlji test'))))))
+        : el('p', { class: 'muted' }, 'Ni opozoril: nobena izbrana opcija na dnevu z datumom nima komentarja, ki se začne z !.'),
+      el('div', { class: 'controls' }, el('button', { onclick: e => testAlerts(e, null),
+        title: 'Pošlje (kot test) opozorila, ki so na vrsti ob trenutnem času — na stagingu ob simuliranem času (?time=)' }, 'Pošlji test opozoril, ki so na vrsti zdaj')),
     ];
   };
 

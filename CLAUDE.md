@@ -47,10 +47,11 @@ public/js/pages/*.js one module per page
 ```
 
 ## Database changes
-- Change `db/schema.sql` and bump `PRAGMA user_version` (now 8).
+- Change `db/schema.sql` and bump `PRAGMA user_version` (now 9).
 - Version history (`DATA_STEPS`): 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice ·
   4 stanje colours · 5 stanje opravljeno, period times · 6 round_info; "vse ure opravičene" becomes excused presentation
-  hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`).
+  hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`) · 9 option comments (`slot_option.comment`),
+  sent '!' alerts (`discord_alert`).
 - Generic migration (`src/db.js`): old tables are renamed, the schema is recreated, matching columns are copied
   (each table is emptied first, so schema default rows don't clash). Data that must be transformed goes in
   `DATA_STEPS[newVersion]`, which runs when migrating from an older version. A backup goes to `data/backups/` first.
@@ -205,6 +206,21 @@ be removed), so an imported production database never posts to the real channel;
 **Pošlji test zdaj** (`POST /api/discord/test`, `{ day_id, url }`) posts a chosen day right away, marked as a test; a URL
 typed in the field is tried without saving it. `PUT /api/discord` saves `{ url, time }`.
 
+### Comments ('!' alerts)
+
+Every option on Termini has a **Komentar** (`slot_option.comment`, `PUT /api/classes/:code/options/:n` with `comment`;
+left as it is when the body has no `comment`). The chosen option's comment is shown in the daily Discord message (💬, in the
+presentation's embed) and on the Trenutno poteka card. A comment starting with `!` (red on Termini, ❗) is also posted to
+Discord on its own **10 minutes before** the presentation starts (`ALERT_BEFORE` in `src/discord.js`): the scheduler (every
+30 s, real time, same webhook rules as the daily message, `[STAGING]` on staging) sends each due alert (start − 10 min ≤
+now < start) once and stores it in `discord_alert` (key = class | date | period | comment, so a moved slot or an edited
+comment is a new alert; a failed send is retried after a minute). The `!` is not shown in the texts.
+
+Nastavitve → Discord lists the alerts (`GET /api/discord/alerts`: send time, due now, sent) and can post them as tests,
+not recorded (`POST /api/discord/alerts/test`, `{ key }` = one alert, else every alert due at "now"). On staging the list
+and the test use the simulated time (`?time=`), so open e.g. `?time=2026-12-08T07:22#nastavitve` to see which alerts are due
+then; the real alert always goes by the real time.
+
 ### Rounds (runde)
 
 Each round (e.g. December 2026, Marec 2027) is its own database. The header's **Runda** picks it (kept per browser) and
@@ -288,7 +304,8 @@ A presentation appears once its chosen slot has ended: the day label's date (yea
 time, in the server's local time (`TZ`, Europe/Ljubljana in Docker). **✓ Opravljeno** sets the first stanje marked
 Opravljeno. The nav shows how many still wait.
 
-Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now (period start ≤ now < end):
+Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now or starting within 10 minutes (period start − 10 min ≤ now < end;
+upcoming ones get `starts_in` and a dashed card with "Začne se čez N min"):
 as big cards: room (largest), teacher and subject on top, presenters below; class, slot and stanje small. Periods without both times in Nastavitve are never shown as running.
 
 ### Differences from the spreadsheet

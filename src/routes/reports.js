@@ -68,7 +68,7 @@ route('GET', '/api/missing-excuses', (_, __, query) => missingExcuses(query.get(
 function datedSlots() {
   const now = localNow(), today = now.slice(0, 10);
   const times = new Map(q('SELECT period, start_time, end_time FROM period_time').map(t => [t.period, t]));
-  const rows = q(`SELECT v.code, v.sort_order, v.day_label, v.day_sort, v.period, v.room, v.subject, v.teacher, v.stanje,
+  const rows = q(`SELECT v.code, v.sort_order, v.day_label, v.day_sort, v.period, v.room, v.subject, v.teacher, v.comment, v.stanje,
       v.n_presenters, v.status, COALESCE(s.done, 0) AS done,
       (SELECT group_concat(p.student_name, ', ') FROM presenter p WHERE p.class_code = v.code AND p.student_name IS NOT NULL) AS presenters
     FROM v_class v LEFT JOIN stanje s ON s.label = v.stanje
@@ -90,9 +90,19 @@ export function passedSlots() {
 }
 route('GET', '/api/passed', () => passedSlots());
 
-// Trenutni termin (Minili termini): classes whose slot is running now (start ≤ now < end; needs both period times)
+// Trenutni termin (Minili termini): classes whose slot is running now or starts within SHOW_BEFORE minutes
+// (start − 10 min ≤ now < end; needs both period times). Upcoming ones carry starts_in (minutes to the start).
+const SHOW_BEFORE = 10;
+// "YYYY-MM-DDTHH:MM" ↔ minutes since the epoch (computed as UTC, so no time-zone or DST shifts)
+const toMin = s => Date.parse(s + ':00Z') / 60000;
 export function currentSlots() {
   const { now, rows } = datedSlots();
-  return rows.filter(r => r.start_time && r.end_time && `${r.date}T${r.start_time}` <= now && now < `${r.date}T${r.end_time}`);
+  const n = toMin(now);
+  return rows.flatMap(r => {
+    if (!r.start_time || !r.end_time) return [];
+    const start = toMin(`${r.date}T${r.start_time}`), end = toMin(`${r.date}T${r.end_time}`);
+    if (!(start - SHOW_BEFORE <= n && n < end)) return [];
+    return [{ ...r, starts_in: n < start ? start - n : 0 }];
+  });
 }
 route('GET', '/api/current', () => currentSlots());
