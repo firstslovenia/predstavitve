@@ -3,6 +3,7 @@
 // Nastavitve. The planned room / subject / teacher are the slot's (Termini, usually filled from v.sync.si: groups
 // "A / B", a free hour "/"). Only reports: nothing in the database is changed. A failure to reach v.sync.si never stops the message: it says so instead.
 import { q, teacherNames } from './store.js';
+import { T } from './i18n.js';
 import { dayTimetable, periodTimes } from './vsync.js';
 
 const uniq = a => [...new Set(a.filter(Boolean))];
@@ -12,28 +13,29 @@ const same = (a, b) => parts(a) === parts(b);
 
 // What is wrong with one presentation c ({ code, period, room, subject, teacher }) → [text], [] when it matches
 function slotIssues(c, byPeriod) {
-  if (byPeriod === null) return [`oddelka ${c.code} ni na v.sync.si`];
+  if (byPeriod === null) return [T('oddelka {code} ni na v.sync.si', { code: c.code })];
   const at = byPeriod.get(c.period) || { lessons: [], cancelled: [] };
   const now = at.lessons;
   const plannedFree = String(c.subject ?? '').trim() === '/';
-  if (plannedFree) return now.length ? [`ura ni več prosta: zdaj ${join(now.map(o => o.subject))}${now.length === 1 && now[0].room ? ` v ${now[0].room}` : ''}`] : [];
+  if (plannedFree) return now.length ? [T('ura ni več prosta: zdaj {subject}', { subject: join(now.map(o => o.subject)) }) + (now.length === 1 && now[0].room ? T(' v {room}', { room: now[0].room }) : '')] : [];
   if (!now.length) {
-    const out = [at.cancelled.length ? `ura je odpadla (${join(at.cancelled.map(o => o.subject))})` : 'ob tej uri oddelek nima pouka'];
+    const out = [at.cancelled.length ? T('ura je odpadla ({subject})', { subject: join(at.cancelled.map(o => o.subject)) }) : T('ob tej uri oddelek nima pouka')];
     // where the planned subject is that day now
     const moved = c.subject && [...byPeriod].filter(([p, s]) => p !== c.period && s.lessons.some(o => same(o.subject, c.subject))).map(([p]) => p).sort((a, b) => a - b);
-    if (moved?.length) out.push(`${c.subject} je ta dan ${moved.join('., ')}. uro`);
+    if (moved?.length) out.push(T('{subject} je ta dan {periods}. uro', { subject: c.subject, periods: moved.join('., ') }));
     return out;
   }
   const out = [];
   const subj = join(now.map(o => o.subject)), room = join(now.map(o => o.room));
-  if (c.subject && !same(c.subject, subj)) out.push(`predmet: ${c.subject} → ${subj}`);
-  if (c.room && room && !same(c.room, room)) out.push(`učilnica: ${c.room} → ${room}`);
+  if (c.subject && !same(c.subject, subj)) out.push(T('predmet: {a} → {b}', { a: c.subject, b: subj }));
+  if (c.room && room && !same(c.room, room)) out.push(T('učilnica: {a} → {b}', { a: c.room, b: room }));
   // nadomeščanje: another teacher than planned, or v.sync.si marks the lesson as a substitution
   const other = c.teacher && !now.some(o => o.teacher === c.teacher);
   if (other || now.some(o => o.substitution)) {
     const who = join(now.filter(o => other || o.substitution).map(o => o.teacher || o.apiTeacher));
-    out.push(other ? `🔄 nadomeščanje${room ? ` v ${room}` : ''}: namesto ${c.teacher} uči ${who}`
-      : `🔄 na v.sync.si označeno kot nadomeščanje${room ? ` v ${room}` : ''} (uči ${who})`);
+    const inRoom = room ? T(' v {room}', { room }) : '';
+    out.push(other ? T('🔄 nadomeščanje{room}: namesto {teacher} uči {who}', { room: inRoom, teacher: c.teacher, who })
+      : T('🔄 na v.sync.si označeno kot nadomeščanje{room} (uči {who})', { room: inRoom, who }));
   }
   return out;
 }
@@ -46,7 +48,7 @@ export async function checkDay(day, list) {
   if (!list.length) return { issues: new Map(), times: [], checked: 0 };
   try {
     const tt = await dayTimetable(day, uniq(list.map(c => c.code)), teacherNames());
-    if (!tt) return { error: `dan "${day.label}" nima datuma, ki bi ga našel na v.sync.si` };
+    if (!tt) return { error: T('dan "{day}" nima datuma, ki bi ga našel na v.sync.si', { day: day.label }) };
     const issues = new Map();
     for (const c of list) {
       const found = slotIssues(c, tt.classes.get(c.code));
@@ -60,11 +62,11 @@ export async function checkDay(day, list) {
       for (const p of uniq(list.map(c => c.period)).sort((a, b) => a - b)) {
         const a = api.get(p), o = ours.get(p);
         if (a && o?.start_time && (a.start_time !== o.start_time || a.end_time !== o.end_time))
-          times.push(`${p}. ura: ${o.start_time}–${o.end_time} → ${a.start_time}–${a.end_time}`);
+          times.push(T('{p}. ura', { p }) + `: ${o.start_time}–${o.end_time} → ${a.start_time}–${a.end_time}`);
       }
     } catch { /* bell times are a bonus */ }
     return { issues, times, checked: list.length };
   } catch (e) {
-    return { error: e.name === 'TimeoutError' ? 'v.sync.si se ni odzval' : e.message };
+    return { error: e.name === 'TimeoutError' ? T('v.sync.si se ni odzval') : e.message };
   }
 }

@@ -2,6 +2,7 @@
 import { route } from '../http.js';
 import { q } from '../store.js';
 import { localNow } from '../config.js';
+import { T } from '../i18n.js';
 
 // Sheet "Urnik": which class presents when
 route('GET', '/api/schedule', () =>
@@ -72,14 +73,16 @@ export function missingExcuses(by = 'profesor') {
   const byRazrednik = by === 'razrednik';
   const col = byRazrednik ? 'razrednik' : 'profesor';
   // By razrednik each student also says which lesson they miss and with whom
+  // "(G1A, SREDA 3. ura, MAT pri X)" / English "(G1A, WEDNESDAY period 3, MAT with X)": the words in the page's language
+  const [before, after] = T('{p}. ura').split('{p}');
   const lesson = byRazrednik
-    ? `|| COALESCE(', ' || subject_at_hour, '') || COALESCE(' pri ' || profesor, '')` : '';
+    ? `|| COALESCE(', ' || subject_at_hour, '') || COALESCE($3 || profesor, '')` : '';
   return q(`SELECT ${col} AS teacher, count(*) AS n,
-                   group_concat(name || ' (' || class_code || ', ' || COALESCE(day_label, '?') || ' '
-                     || COALESCE(CAST(period AS TEXT), '?') || '. ura' ${lesson} || ')', char(10) ORDER BY day_sort, period, name) AS students
+                   group_concat(name || ' (' || class_code || ', ' || COALESCE(day_label, '?') || ' ' || $1
+                     || COALESCE(CAST(period AS TEXT), '?') || $2 ${lesson} || ')', char(10) ORDER BY day_sort, period, name) AS students
             FROM v_presenter
             WHERE jaka = 1 AND opravicilo IS NOT 1 AND ${col} IS NOT NULL
-            GROUP BY ${col} ORDER BY ${col}`);
+            GROUP BY ${col} ORDER BY ${col}`, [before.toLowerCase(), after, ...(byRazrednik ? [T(' pri ')] : [])]);
 }
 route('GET', '/api/missing-excuses', (_, __, query) => missingExcuses(query.get('by') || 'profesor'));
 

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { BACKUP_DIR, SCHEMA_FILE, SEED_FILE, realNow, rel, sqlPath, stamp } from './config.js';
 import { fillDayDates } from './days.js';
+import { T } from './i18n.js';
 
 export const SCHEMA_SQL = readFileSync(SCHEMA_FILE, 'utf8');
 export const SCHEMA_VERSION = Number(SCHEMA_SQL.match(/PRAGMA user_version = (\d+)/)[1]);
@@ -138,16 +139,19 @@ export function setRoundInfo(conn, uid, name) {
     ON CONFLICT(id) DO UPDATE SET uid = excluded.uid, name = excluded.name`).run(uid, name);
 }
 
+// A message for the user (shown as it is when an import fails)
+const userError = msg => Object.assign(new Error(msg), { known: true });
+
 // Check an uploaded database (any version of this app), migrate it and give it this version's views.
 // Throws a message for the user if it is not usable. Returns { counts, from } (row counts, the round it came from).
 export function prepareImport(file) {
   const up = new DatabaseSync(file);
   try {
-    if (up.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw new Error('Baza je poškodovana');
+    if (up.prepare('PRAGMA integrity_check').get().integrity_check !== 'ok') throw userError(T('Baza je poškodovana'));
     const core = ['teacher', 'day', 'stanje', 'class', 'slot_option', 'student', 'student_lesson', 'presenter'];
     const have = new Set(up.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(r => r.name));
     const missingCore = core.filter(t => !have.has(t));
-    if (missingCore.length) throw new Error(`To ni baza te aplikacije — manjka: ${missingCore.join(', ')}`);
+    if (missingCore.length) throw userError(T('To ni baza te aplikacije — manjka: {tables}', { tables: missingCore.join(', ') }));
     migrate(up);
     // every table / column of the current schema must be there
     const ref = new DatabaseSync(':memory:');
@@ -159,9 +163,9 @@ export function prepareImport(file) {
       for (const c of columns(ref, name)) if (!cols.has(c)) missing.push(`${name}.${c}`);
     }
     ref.close();
-    if (missing.length) throw new Error(`To ni baza te aplikacije — manjka: ${missing.slice(0, 8).join(', ')}${missing.length > 8 ? ' …' : ''}`);
+    if (missing.length) throw userError(T('To ni baza te aplikacije — manjka: {tables}', { tables: missing.slice(0, 8).join(', ') + (missing.length > 8 ? ' …' : '') }));
     const fk = up.prepare('PRAGMA foreign_key_check').all();
-    if (fk.length) throw new Error(`Baza ima ${fk.length} pokvarjenih povezav med tabelami`);
+    if (fk.length) throw userError(T('Baza ima {n} pokvarjenih povezav med tabelami', { n: fk.length }));
     for (const v of up.prepare("SELECT name FROM sqlite_master WHERE type = 'view'").all()) up.exec(`DROP VIEW "${v.name}"`);
     up.exec(VIEWS_SQL);
     up.exec('PRAGMA journal_mode = DELETE');

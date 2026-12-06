@@ -6,7 +6,8 @@ README.md is kept short (what the app is, run, deploy, env variables). The detai
 is at the end of this file ("Feature reference"); read it before larger changes and keep it up to date.
 
 ## Working with the user
-- The user writes Slovenian: answer in Slovenian. The UI text is Slovenian; code, comments, commits and README are English.
+- The user writes Slovenian: answer in Slovenian. The UI text is Slovenian (with an English translation, see Languages);
+  code, comments, commits and README are English.
 - Commit / push only when asked. Commit footer: `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Commit and push straight to `master` (staging), no feature branches. Production gets it through a pull request
   `master` → `release`; send the user its link.
@@ -39,15 +40,36 @@ src/days.js          presentation days: labels from dates (one week → "SREDA",
 src/discord.js        daily Discord message with the day's presentations (webhook, scheduler)
 src/timetablecheck.js daily Discord message: the day's slots compared with v.sync.si (only reports)
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
+src/i18n.js          server texts: T() / P(), request language (X-Lang), round content language; English in src/i18n-en.js
 src/sqlconsole.js    SQL konzola: read-only run in a worker thread, confirmed changes after a backup
 src/auth.js          user from the proxy's Basic auth (AUTH_USER_HEADER / Authorization), admins (ADMIN_USERS)
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
 src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails, sql
 db/schema.sql        tables + views (v_class_slot, v_slot_option, v_student_lesson, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
-public/js/main.js    hash router, round switcher, theme
+public/js/main.js    hash router, round switcher, theme, language switcher
+public/js/i18n.js    page texts: T() / P(), LOCALE; English in public/js/i18n-en.js
+scripts/i18n-check.js  npm run i18n:check — texts used with T() / P() that have no English entry
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
 public/js/pages/*.js one module per page
 ```
+
+## Languages (i18n)
+- Every text a user sees goes through `T('Slovenian text')` (or `P(n, 'one|two|few|other')` for plurals), on the pages
+  (`public/js/i18n.js`) and on the server (`src/i18n.js`). The Slovenian text is the key; add the English one to
+  `public/js/i18n-en.js` / `src/i18n-en.js` and run `npm run i18n:check` (it must report 0 missing). Keep keys as plain
+  single-quoted literals; dynamic parts are placeholders: `T('Ni profesorja {name}', { name })`. English plurals have two
+  forms (`'{n} row|{n} rows'`).
+- Never wrap values that are compared or sent to the server (select values like `'Da'`, `'Razrednik'`, pref values, status
+  texts from the views): wrap only the label, e.g. `[['Da', T('Da')], ['Ne', T('Ne')]]`. Data (stanja, teachers, subjects,
+  status from `v_class`) is shown with `T(value)` only when it is a fixed text of the app (the status).
+- Page language: header 🌐, `pref.lang` per browser (a change reloads the page); `request()` sends it as `X-Lang` and the
+  server answers errors in it. Dates on pages use `LOCALE` (`sl-SI` / `en-GB`).
+- Content language: `setting.language` per round (`PUT /api/language`, Nastavitve → Runde in baza, `meta.language`, copied
+  to a new round with the other settings). Code that writes for others runs inside `inContentLang()` (`src/store.js`):
+  Discord messages and alerts, the v.sync.si check in them, default e-mail templates (`EN_DEFAULTS` in
+  `src/routes/emails.js`), the e-mails' table header and `{od}` / `{do}` (`2. 12.` / `2 Dec`). Day labels follow it
+  (`relabelDays`: `SREDA 2. 12.` / `WEDNESDAY 2 Dec`); changing the language relabels the days. Template placeholders stay
+  `{profesor}`, `{od}`, `{do}`, `{tabela}` in both languages. Console logs stay Slovenian.
 
 ## Database changes
 - Change `db/schema.sql` and bump `PRAGMA user_version` (now 10).
@@ -95,6 +117,9 @@ public/js/pages/*.js one module per page
 - The image runs as the `node` user and has a health check. Import a copy of a production `.db` on staging to test.
 
 ## Feature reference
+
+Language (header 🌐): Slovenščina / English for the pages, per browser; the round's content language is in Nastavitve →
+Runde in baza (see Languages above).
 
 Theme (header **Tema**): Samodejno follows the system's light / dark setting; Svetla / Temna override it, Aurora is a
 dark theme with violet / cyan gradients and glows (kept per browser).
@@ -242,7 +267,7 @@ every request sends it as `X-Round`; without it the server uses the newest round
 ### Nastavitve
 
 Split into sub-pages with a side menu (`#nastavitve/<id>`, `#nastavitve` = the first; above the content on narrow
-screens): **Runde in baza** (`splosno`: rounds, database file), **Dnevi in ure** (`cas`: days, Omejitve, Časi ur),
+screens): **Runde in baza** (`splosno`: rounds, content language, database file), **Dnevi in ure** (`cas`: days, Omejitve, Časi ur),
 **Oddelki in stanja** (`oddelki`), **Profesorji** (`profesorji`: names, e-mails), **Email podpis** (`podpis`), **Discord**
 (`discord`, with the '!' alerts). Each sub-page loads only its own data; `SUBPAGES` in `public/js/pages/nastavitve.js`.
 

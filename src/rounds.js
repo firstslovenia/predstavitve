@@ -7,6 +7,7 @@ import path from 'node:path';
 import { BACKUP_DIR, DATA_DIR, DB_PATH, ROUNDS_FILE, rel, slug, sqlPath, stamp } from './config.js';
 import { createEmpty, openDatabase, prepareImport, setRoundInfo } from './db.js';
 import { HttpError } from './http.js';
+import { T } from './i18n.js';
 
 let rounds = [];            // [{ id, name, file, created_at, uid }]
 const conns = new Map();    // round id → open connection
@@ -57,11 +58,11 @@ export function backupCurrent(what) {
 }
 
 function checkName(name, exceptId) {
-  if (rounds.some(r => r.id !== exceptId && r.name.toLowerCase() === name.toLowerCase())) throw new HttpError(400, `Runda "${name}" že obstaja`);
+  if (rounds.some(r => r.id !== exceptId && r.name.toLowerCase() === name.toLowerCase())) throw new HttpError(400, T('Runda "{name}" že obstaja', { name }));
 }
 function find(id) {
   const r = rounds.find(x => x.id === Number(id));
-  if (!r) throw new HttpError(404, 'Runda ne obstaja');
+  if (!r) throw new HttpError(404, T('Runda ne obstaja'));
   return r;
 }
 
@@ -107,7 +108,7 @@ export function renameRound(id, name) {
 // The database of a deleted round is kept in data/backups/
 export function deleteRound(id) {
   const r = find(id);
-  if (rounds.length === 1) throw new HttpError(400, 'Zadnje runde ni mogoče izbrisati');
+  if (rounds.length === 1) throw new HttpError(400, T('Zadnje runde ni mogoče izbrisati'));
   mkdirSync(BACKUP_DIR, { recursive: true });
   const backup = path.join(BACKUP_DIR, `runda-${slug(r.name)}-izbrisana-${stamp()}.db`);
   const conn = conns.get(r.id);
@@ -129,7 +130,7 @@ export function exportCurrent() {
 // Replace the current round's database with an uploaded .db file. It is checked and migrated first; a file from
 // another round (or an older one without that information) needs confirmed = true. The old database goes to data/backups/.
 export function importCurrent(buffer, confirmed) {
-  if (buffer.length < 100 || buffer.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0') throw new HttpError(400, 'To ni SQLite baza (.db)');
+  if (buffer.length < 100 || buffer.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0') throw new HttpError(400, T('To ni SQLite baza (.db)'));
   const round = currentRound(), file = fileOf(round), tmp = file + '.import-tmp';
   removeDbFiles(tmp);
   writeFileSync(tmp, buffer);
@@ -138,13 +139,13 @@ export function importCurrent(buffer, confirmed) {
     result = prepareImport(tmp);
   } catch (e) {
     removeDbFiles(tmp);
-    throw new HttpError(400, /^(To ni|Baza)/.test(e.message) ? e.message : 'Baze ni mogoče prebrati: ' + e.message);
+    throw new HttpError(400, e.known ? e.message : T('Baze ni mogoče prebrati: ') + e.message);
   }
   if (result.from?.uid !== round.uid && !confirmed) {
     removeDbFiles(tmp);
     throw new HttpError(409, result.from
-      ? `Ta datoteka je iz runde "${result.from.name}", ti pa uvažaš v rundo "${round.name}".`
-      : `Ni znano, iz katere runde je ta datoteka (starejša kopija). Uvažaš v rundo "${round.name}".`, { confirm: true });
+      ? T('Ta datoteka je iz runde "{from}", ti pa uvažaš v rundo "{round}".', { from: result.from.name, round: round.name })
+      : T('Ni znano, iz katere runde je ta datoteka (starejša kopija). Uvažaš v rundo "{round}".', { round: round.name }), { confirm: true });
   }
   mkdirSync(BACKUP_DIR, { recursive: true });
   const backup = path.join(BACKUP_DIR, `${path.basename(file, '.db')}-pred-uvozom-${stamp()}.db`);

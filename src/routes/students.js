@@ -5,6 +5,7 @@ import { addMissingTeachers, one, q, teacherNames, tx } from '../store.js';
 import { addWilling, removeWilling } from '../presenters.js';
 import { classLessons } from '../vsync.js';
 import { applyRazredniki, classKey, detectRazredniki, localRazredniki, rurInTimetables } from '../razredniki.js';
+import { T } from '../i18n.js';
 
 // razrednik_rur: who teaches RUR in the imported timetables of the student's class — a hint on Dijaki when it differs
 route('GET', '/api/students', () => {
@@ -37,7 +38,7 @@ route('POST', '/api/students', async (_, body) => {
 // A new class brings its razrednik when the student had none, or had the old class's razrednik (it belongs to the class)
 route('PATCH', '/api/students/:name', async ({ name }, body) => {
   const before = studentRow(name);
-  if (!before) throw new HttpError(404, 'Dijak ne obstaja');
+  if (!before) throw new HttpError(404, T('Dijak ne obstaja'));
   const local = localRazredniki();
   const row = one(...updateSql('student', body, { name: required('ime'), student_class: text, razrednik: text }, 'name = $1', [name]));
   if (!('student_class' in body) || 'razrednik' in body || !row.student_class || classKey(row.student_class) === classKey(before.student_class)) return row;
@@ -78,9 +79,9 @@ route('PATCH', '/api/students/:name/hours/:day/:period', ({ name, day, period },
 
   if ('group' in body) {
     const alts = before.alternatives;
-    if (!alts) throw new HttpError(400, 'Ta ura nima skupin');
+    if (!alts) throw new HttpError(400, T('Ta ura nima skupin'));
     const free = body.group === 'free', idx = free ? null : int(body.group);
-    if (idx !== null && !alts[idx]) throw new HttpError(400, 'Ni takšne skupine');
+    if (idx !== null && !alts[idx]) throw new HttpError(400, T('Ni takšne skupine'));
     const r = free ? { subject: '/', teacher: null } : idx === null ? unpicked(alts) : alts[idx];
     set('subject = $4, teacher = $5, manual = $6', [r.subject, r.teacher, free || idx !== null ? 1 : 0]);
   }
@@ -137,8 +138,8 @@ route('POST', '/api/students/:name/copy-hours', ({ name }, body) => {
 // The class's lessons on our days replace the imported hours; hours set by hand and the flags stay.
 async function importStudent(name) {
   const st = one('SELECT * FROM student WHERE name = $1', [name]);
-  if (!st) throw new HttpError(404, 'Dijak ne obstaja');
-  if (!st.student_class) throw new HttpError(400, `Dijak ${name} nima vpisanega oddelka`);
+  if (!st) throw new HttpError(404, T('Dijak ne obstaja'));
+  if (!st.student_class) throw new HttpError(400, T('Dijak {name} nima vpisanega oddelka', { name }));
   const days = q('SELECT id, label, date FROM day');
   let result;
   try { result = await classLessons(st.student_class, days, teacherNames()); } catch (e) { throw new HttpError(502, e.message); }

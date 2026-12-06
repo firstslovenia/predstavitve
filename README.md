@@ -5,6 +5,8 @@ an excuse. It replaced the spreadsheet "Predstavitve po razredih 2026 - december
 
 Node 22.13+ (plain `http`, built-in `node:sqlite`) + vanilla JS. No npm dependencies, no build step.
 
+*Slovensko:* [README.sl.md](README.sl.md).
+
 ## What it does
 
 - **Termini, Minili termini, Urnik** — pick each class's slot (filled from v.sync.si), see what is running now and what is done.
@@ -13,6 +15,17 @@ Node 22.13+ (plain `http`, built-in `node:sqlite`) + vanilla JS. No npm dependen
 - **Checklist, Emaili** — which teachers to write to, e-mail templates, drafts for Thunderbird.
 - **Discord** — every morning the day's presentations are posted to a Discord webhook.
 - **Runde** — each round (e.g. December 2026) is its own database; **Nastavitve** holds teachers, classes, days, period times.
+
+## Languages
+
+The app speaks **Slovenian** (default) and **English**:
+
+- **Page language** — 🌐 in the header, kept per browser. Server messages follow it.
+- **Content language** — per round in Nastavitve → Runde in baza (Settings → Rounds and database): Discord messages, day
+  names (`WEDNESDAY 2 Dec`), default e-mail templates and the tables in e-mails.
+
+Texts are written in Slovenian in the code and translated in `public/js/i18n-en.js` (pages) and `src/i18n-en.js`
+(server). `npm run i18n:check` lists texts that have no English yet.
 
 ## Run locally
 

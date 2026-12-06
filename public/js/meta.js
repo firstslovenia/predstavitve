@@ -1,6 +1,7 @@
 // Shared page data (round, days, teachers, stanja, …) and the colours / grids several pages use
 import { el, toast } from './dom.js';
 import { clearSimTime, get, setPref, simTime } from './api.js';
+import { LOCALE, T } from './i18n.js';
 
 export let meta = { settings: { max_periods: 14, max_alternatives: 3, max_presenters: 4 }, days: [], teachers: [], students: [], stanja: [], period_times: [], rounds: [] };
 
@@ -8,7 +9,7 @@ export let meta = { settings: { max_periods: 14, max_alternatives: 3, max_presen
 export async function loadMeta() {
   meta = await get('/api/meta');
   setPref('round', meta.round.id);
-  document.title = `${meta.staging ? '[STAGING] ' : ''}Predstavitve — ${meta.round.name}`;
+  document.title = T('{0}Predstavitve — {name}', { 0: meta.staging ? '[STAGING] ' : '', name: meta.round.name });
   document.getElementById('teachers').replaceChildren(...meta.teachers.map(t => el('option', { value: t })));
   document.getElementById('round').replaceChildren(...meta.rounds.map(r => el('option', { value: r.id, selected: r.id === meta.round.id }, r.name)));
   const badge = document.getElementById('staging');
@@ -18,7 +19,7 @@ export async function loadMeta() {
   simBanner();
   // SQL only for admins (ADMIN_USERS; the server refuses everyone else too)
   document.querySelector('nav a[href="#sql"]').hidden = !meta.admin;
-  document.querySelector('nav a[href="#minili"]')?.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
+  document.querySelector('nav a[href="#minili"]')?.replaceChildren(T('Minili termini'), meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
 }
 
 // Staging: a strip under the header while ?time= simulates a date / time, with a link back to the real time
@@ -27,11 +28,11 @@ function simBanner() {
   const back = text => el('a', { href: '#', onclick: e => { e.preventDefault(); clearSimTime(); } }, text);
   if (meta.simulated) {
     const d = new Date(meta.now);
-    bar.replaceChildren(`⏱ Simuliran čas: ${d.toLocaleDateString('sl-SI', { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' })} ob ${meta.now.slice(11)} — `,
-      'Minili termini, »danes« in ostalo delujejo, kot da je zdaj ta čas (samo v tem zavihku; Discord ob uri pošilja po pravem času). ',
-      back('Nazaj na pravi čas'));
+    bar.replaceChildren(T('⏱ Simuliran čas: {0} ob {1} — ', { 0: d.toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'numeric', year: 'numeric' }), 1: meta.now.slice(11) }),
+      T('Minili termini, »danes« in ostalo delujejo, kot da je zdaj ta čas (samo v tem zavihku; Discord ob uri pošilja po pravem času). '),
+      back(T('Nazaj na pravi čas')));
   } else if (t && meta.staging) {
-    bar.replaceChildren(`⚠ Neveljaven time=${t} — uporabi obliko 2026-12-03T14:52. Velja pravi čas. `, back('Odstrani'));
+    bar.replaceChildren(T('⚠ Neveljaven time={t} — uporabi obliko 2026-12-03T14:52. Velja pravi čas. ', { t }), back(T('Odstrani')));
   }
   bar.hidden = !meta.simulated && !(t && meta.staging);
 }
@@ -49,9 +50,9 @@ export const stanjeLabels = () => meta.stanja.map(s => s.label);
 export const stanjeInfo = label => meta.stanja.find(s => s.label === label);
 
 // Primarna opcija + the alternatives set in Nastavitve
-export const optionName = n => (n === 0 ? 'Primarna opcija' : `Alternativa ${n}`);
-export const optionLabels = () => [...Array.from({ length: meta.settings.max_alternatives + 1 }, (_, n) => [String(n), optionName(n)]), ['', 'Rabimo najdit alternativo']];
-export const optionLabel = n => (n === null || n === undefined ? 'Rabimo najdit alternativo' : optionName(Number(n)));
+export const optionName = n => (n === 0 ? T('Primarna opcija') : T('Alternativa {n}', { n }));
+export const optionLabels = () => [...Array.from({ length: meta.settings.max_alternatives + 1 }, (_, n) => [String(n), optionName(n)]), ['', T('Rabimo najdit alternativo')]];
+export const optionLabel = n => (n === null || n === undefined ? T('Rabimo najdit alternativo') : optionName(Number(n)));
 
 // A stanje's own colour on a cell, with readable text in both themes
 export function paintColor(td, color) {
@@ -85,25 +86,25 @@ export function grid(cellFn, onPick) {
     return td;
   };
   return el('table', { class: 'grid' + (onPick ? ' pick-grid' : '') },
-    el('thead', {}, el('tr', {}, el('th', {}, 'Ura'), meta.days.map(d => el('th', {}, d.label)))),
+    el('thead', {}, el('tr', {}, el('th', {}, T('Ura')), meta.days.map(d => el('th', {}, d.label)))),
     el('tbody', {}, periods().map(p => el('tr', {}, periodCell(p, 'th'), meta.days.map(d => {
       const items = [].concat(cellFn(d.id, p) || []);
       const td = items.length > 1
-        ? el('td', { class: 'clash', title: `${items.length} hkrati` }, el('small', { class: 'clash-label' }, `⚠ ${items.length} hkrati`), items)
+        ? el('td', { class: 'clash', title: T('{n} hkrati', { n: items.length }) }, el('small', { class: 'clash-label' }, T('⚠ {n} hkrati', { n: items.length })), items)
         : el('td', {}, items);
       td.dataset.cell = `${d.id}-${p}`;
       return pickable(td);
     })))));
 }
-export const CLASH_LEGEND = ['clash', 'Več predstavitev ob isti uri'];
+export const CLASH_LEGEND = ['clash', T('Več predstavitev ob isti uri')];
 
 // A class moved to another hour: its presenters were taken off and the students "pripravljen manjkati" then put on
 export function willingText(code, w) {
   if (!w) return '';
   const parts = [];
-  if (w.removed?.length) parts.push(`odstranjeni predavatelji (ob novi uri nimajo "manjkam"): ${w.removed.join(', ')}`);
-  if (w.added.length) parts.push(`dodani predavatelji (pripravljeni manjkati): ${w.added.join(', ')}`);
-  if (w.full.length) parts.push('ni prostora za vse dijake, ki so pripravljeni manjkati (največ predavateljev)');
+  if (w.removed?.length) parts.push(T('odstranjeni predavatelji (ob novi uri nimajo "manjkam"): {0}', { 0: w.removed.join(', ') }));
+  if (w.added.length) parts.push(T('dodani predavatelji (pripravljeni manjkati): {0}', { 0: w.added.join(', ') }));
+  if (w.full.length) parts.push(T('ni prostora za vse dijake, ki so pripravljeni manjkati (največ predavateljev)'));
   return parts.length ? `${code}: ${parts.join('; ')}` : '';
 }
 export function willingToast(code, w) { const t = willingText(code, w); if (t) toast(t); }

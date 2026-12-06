@@ -2,8 +2,9 @@
 import { el, input, legend, select, teacherInput, toast, txt } from '../dom.js';
 import { api, enc, get } from '../api.js';
 import { loadMeta, meta, optionLabels, optionName, paintColor, stanjeInfo, stanjeLabels, willingText, willingToast } from '../meta.js';
+import { T } from '../i18n.js';
 
-const COMMENT_HINT = 'Komentar: v jutranjem Discord sporočilu in na Trenutno poteka. Začni z ! in pošlje se na Discord še 10 min pred predstavitvijo.';
+const COMMENT_HINT = T('Komentar: v jutranjem Discord sporočilu in na Trenutno poteka. Začni z ! in pošlje se na Discord še 10 min pred predstavitvijo.');
 
 export default async function pageTermini(root) {
   const classes = await get('/api/classes');
@@ -27,14 +28,14 @@ export default async function pageTermini(root) {
     // day + hour set → room, subject and teacher from the class's timetable on v.sync.si
     // note: the presenters taken off / put on by the same change, shown again after the timetable (one toast at a time)
     const fill = async (n, note = '') => {
-      toast(`${c.code}: berem urnik z v.sync.si …`);
+      toast(T('{code}: berem urnik z v.sync.si …', { code: c.code }));
       let r;
       try { r = await api('POST', `${url}/options/${n}/fill`); } catch { if (note) setTimeout(() => toast(note), 6000); return; }
       Object.assign(c.options[n], r);
       for (const f of ['room', 'subject', 'teacher']) inputs[n][f].value = txt(r[f]);
-      toast(`${c.code}: ` + (r.free ? 'oddelek ima to uro prosto' : `${r.subject}${r.room ? ' v ' + r.room : ''}${r.teacher ? ', ' + r.teacher : ''}`) +
-        (r.groups ? ` — ${r.groups} skupine, učitelja vpiši sam` : '') +
-        (r.addedTeachers.length ? ` — dodani profesorji: ${r.addedTeachers.join(', ')}` : '') +
+      toast(`${c.code}: ` + (r.free ? T('oddelek ima to uro prosto') : `${r.subject}${r.room ? T(' v {room}', { room: r.room }) : ''}${r.teacher ? ', ' + r.teacher : ''}`) +
+        (r.groups ? T(' — {groups} skupine, učitelja vpiši sam', { groups: r.groups }) : '') +
+        (r.addedTeachers.length ? T(' — dodani profesorji: {0}', { 0: r.addedTeachers.join(', ') }) : '') +
         (note ? `\n${note}` : ''));
       if (r.addedTeachers.length) loadMeta();
     };
@@ -63,13 +64,13 @@ export default async function pageTermini(root) {
         comment: input(o.comment, v => {
           f.comment.classList.toggle('alert', /^\s*!/.test(v)); f.comment.title = v.trim() || COMMENT_HINT;
           return save(n, 'comment', v);
-        }, { class: 'comment' + (/^\s*!/.test(o.comment || '') ? ' alert' : ''), placeholder: 'komentar', title: o.comment || COMMENT_HINT }),
+        }, { class: 'comment' + (/^\s*!/.test(o.comment || '') ? ' alert' : ''), placeholder: T('komentar'), title: o.comment || COMMENT_HINT }),
       };
       const cells = [
         el('td', {}, select(dayOpts, o.day_id, v => save(n, 'day_id', v))),
         el('td', { class: 'nowrap' }, input(o.period, v => save(n, 'period', v), { class: 'num', type: 'number', min: 0, max: meta.settings.max_periods }),
-          el('button', { class: 'mini', title: 'Učilnico, predmet in učitelja preberi iz urnika oddelka na v.sync.si',
-            onclick: () => (o.day_id && o.period !== null && o.period !== undefined ? fill(n) : toast('Najprej izberi dan in uro')) }, '↻')),
+          el('button', { class: 'mini', title: T('Učilnico, predmet in učitelja preberi iz urnika oddelka na v.sync.si'),
+            onclick: () => (o.day_id && o.period !== null && o.period !== undefined ? fill(n) : toast(T('Najprej izberi dan in uro'))) }, '↻')),
         el('td', {}, f.room), el('td', {}, f.subject), el('td', {}, f.teacher), el('td', {}, f.comment),
       ];
       optCells.push(cells); tr.append(...cells);
@@ -82,40 +83,40 @@ export default async function pageTermini(root) {
   const report = el('div', { class: 'report' }, sessionStorage.getItem('rur.report') || '');
   sessionStorage.removeItem('rur.report');
   const importRur = async () => {
-    if (!confirm('Za vsak oddelek poiščem razredne ure (RUR) na dnevih predstavitev in jih vpišem v prve prazne opcije ' +
-      '(primarna, nato alternative). Izpolnjenih opcij ne spreminjam.\nTrenutna baza se prej shrani v data/backups/.')) return;
-    toast('Berem razredne ure z v.sync.si …');
+    if (!confirm(T('Za vsak oddelek poiščem razredne ure (RUR) na dnevih predstavitev in jih vpišem v prve prazne opcije ') +
+      T('(primarna, nato alternative). Izpolnjenih opcij ne spreminjam.\nTrenutna baza se prej shrani v data/backups/.'))) return;
+    toast(T('Berem razredne ure z v.sync.si …'));
     let r;
     try { r = await api('POST', '/api/classes/import-rur'); } catch { return; }
-    const lines = [`✓ Vpisanih ${r.added.length} razrednih ur v ${new Set(r.added.map(a => a.code)).size} oddelkov` +
-      (r.existing ? ` (${r.existing} jih je že bilo v opcijah)` : '') + '.'];
-    if (r.full.length) lines.push(`Ni prazne opcije (povečaj Največ alternativ v Nastavitvah): ${r.full.join(', ')}`);
-    if (r.tooLate.length) lines.push(`Po zadnji uri dneva (Največ ur na dan): ${r.tooLate.join(', ')}`);
-    if (r.noRur.length) lines.push(`Brez razredne ure na dnevih predstavitev: ${r.noRur.join(', ')}`);
-    if (r.unknownClasses.length) lines.push(`Oddelki na v.sync.si, ki jih ni na seznamu: ${r.unknownClasses.join(', ')}`);
-    if (r.unknownDays.length) lines.push(`Dnevi brez datuma na v.sync.si: ${r.unknownDays.join(', ')}`);
-    if (r.addedTeachers.length) lines.push(`Dodani profesorji (preimenuj jih v Nastavitvah): ${r.addedTeachers.join(', ')}`);
-    if (r.willing.length) lines.push(`Dodani dijaki, pripravljeni manjkati: ${r.willing.join(', ')}`);
-    lines.push(`Prejšnja baza je shranjena v ${r.backup}`);
+    const lines = [T('✓ Vpisanih {n} razrednih ur v {1} oddelkov', { n: r.added.length, 1: new Set(r.added.map(a => a.code)).size }) +
+      (r.existing ? T(' ({existing} jih je že bilo v opcijah)', { existing: r.existing }) : '') + '.'];
+    if (r.full.length) lines.push(T('Ni prazne opcije (povečaj Največ alternativ v Nastavitvah): {0}', { 0: r.full.join(', ') }));
+    if (r.tooLate.length) lines.push(T('Po zadnji uri dneva (Največ ur na dan): {0}', { 0: r.tooLate.join(', ') }));
+    if (r.noRur.length) lines.push(T('Brez razredne ure na dnevih predstavitev: {0}', { 0: r.noRur.join(', ') }));
+    if (r.unknownClasses.length) lines.push(T('Oddelki na v.sync.si, ki jih ni na seznamu: {0}', { 0: r.unknownClasses.join(', ') }));
+    if (r.unknownDays.length) lines.push(T('Dnevi brez datuma na v.sync.si: {0}', { 0: r.unknownDays.join(', ') }));
+    if (r.addedTeachers.length) lines.push(T('Dodani profesorji (preimenuj jih v Nastavitvah): {0}', { 0: r.addedTeachers.join(', ') }));
+    if (r.willing.length) lines.push(T('Dodani dijaki, pripravljeni manjkati: {0}', { 0: r.willing.join(', ') }));
+    lines.push(T('Prejšnja baza je shranjena v {backup}', { backup: r.backup }));
     sessionStorage.setItem('rur.report', lines.join('\n'));
     if (r.addedTeachers.length) await loadMeta();
     pageTermini(root);
   };
 
   root.replaceChildren(
-    el('h2', {}, 'Termini po oddelkih'),
-    el('p', {}, 'Oddelke dodajaš in brišeš v ', el('a', { href: '#nastavitve' }, 'Nastavitvah'), '; tam nastaviš tudi število alternativ, ure in barve stanj. ' +
-      'Ko izbereš dan in uro, se učilnica, predmet in učitelj izpolnijo iz urnika oddelka na v.sync.si (↻ jih prebere znova). ' +
-      'Komentar izbrane opcije je v jutranjem Discord sporočilu in na Trenutno poteka; če se začne z ! (rdeč), se na Discord pošlje še 10 minut pred predstavitvijo.'),
+    el('h2', {}, T('Termini po oddelkih')),
+    el('p', {}, T('Oddelke dodajaš in brišeš v '), el('a', { href: '#nastavitve' }, T('Nastavitvah')), T('; tam nastaviš tudi število alternativ, ure in barve stanj. ') +
+      T('Ko izbereš dan in uro, se učilnica, predmet in učitelj izpolnijo iz urnika oddelka na v.sync.si (↻ jih prebere znova). ') +
+      T('Komentar izbrane opcije je v jutranjem Discord sporočilu in na Trenutno poteka; če se začne z ! (rdeč), se na Discord pošlje še 10 minut pred predstavitvijo.')),
     el('div', { class: 'controls' }, el('button', { onclick: importRur,
-      title: 'Razredne ure vseh oddelkov na dnevih predstavitev vpiše v prve prazne opcije' }, 'Vnesi razredne ure (RUR) z v.sync.si')),
+      title: T('Razredne ure vseh oddelkov na dnevih predstavitev vpiše v prve prazne opcije') }, T('Vnesi razredne ure (RUR) z v.sync.si'))),
     report,
     el('table', {},
       el('thead', {},
-        el('tr', {}, el('th', { rowspan: 2 }, 'Oddelek'), el('th', { rowspan: 2 }, 'Stanje'), el('th', { rowspan: 2 }, 'Izbrana opcija'),
+        el('tr', {}, el('th', { rowspan: 2 }, T('Oddelek')), el('th', { rowspan: 2 }, T('Stanje')), el('th', { rowspan: 2 }, T('Izbrana opcija')),
           groupHead.map(h => el('th', { colspan: 6 }, h))),
-        el('tr', {}, groupHead.map(() => ['Dan', 'Ura', 'Učilnica', 'Predmet to uro', 'Učitelj', 'Komentar'].map(h => el('th', {}, h))))),
+        el('tr', {}, groupHead.map(() => [T('Dan'), T('Ura'), T('Učilnica'), T('Predmet to uro'), T('Učitelj'), T('Komentar')].map(h => el('th', {}, h))))),
       el('tbody', {}, classes.map(row))),
-    legend([['chosen', 'Izbrana opcija (ta termin velja)'], ['chosen confirmed', 'Izbrana opcija, stanje je potrjeno (krepko)'],
-      ['opt-primary', 'Izbrana: primarna opcija'], ['opt-alt', 'Izbrana: alternativa'], ['opt-none', 'Rabimo najdit alternativo']]));
+    legend([['chosen', T('Izbrana opcija (ta termin velja)')], ['chosen confirmed', T('Izbrana opcija, stanje je potrjeno (krepko)')],
+      ['opt-primary', T('Izbrana: primarna opcija')], ['opt-alt', T('Izbrana: alternativa')], ['opt-none', T('Rabimo najdit alternativo')]]));
 }

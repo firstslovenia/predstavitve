@@ -1,8 +1,14 @@
 // Presentation days (Nastavitve → Dnevi). Every day has a date (day.date, "YYYY-MM-DD"); its label is generated from it:
 // just the weekday ("SREDA") when the round's period (setting start_date / end_date) lies within one week, the weekday and
 // the date ("SREDA 2. 12.") when it spans more than one week. Functions take a connection, so migrations can use them too.
+// The labels follow the round's content language (setting.language): English "WEDNESDAY" / "WEDNESDAY 2 Dec".
+import { contentLangOf } from './i18n.js';
 
-const WEEKDAYS = ['NEDELJA', 'PONEDELJEK', 'TOREK', 'SREDA', 'ČETRTEK', 'PETEK', 'SOBOTA'];
+const WEEKDAYS = {
+  sl: ['NEDELJA', 'PONEDELJEK', 'TOREK', 'SREDA', 'ČETRTEK', 'PETEK', 'SOBOTA'],
+  en: ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'],
+};
+const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const ISO_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const DAY_MS = 86400e3;
 
@@ -10,10 +16,12 @@ const utc = iso => new Date(iso + 'T12:00:00Z');
 const isoOf = d => d.toISOString().slice(0, 10);
 export const validDate = s => ISO_DATE.test(s || '') && isoOf(utc(s)) === s;   // rejects 2026-02-30
 export const weekday = iso => utc(iso).getUTCDay();                               // 0 = Sunday
-export const shortDate = iso => `${Number(iso.slice(8, 10))}. ${Number(iso.slice(5, 7))}.`;   // "2. 12."
+export const shortDate = (iso, lang = 'sl') => (lang === 'en'   // "2. 12." / "2 Dec"
+  ? `${Number(iso.slice(8, 10))} ${MONTHS_EN[Number(iso.slice(5, 7)) - 1]}`
+  : `${Number(iso.slice(8, 10))}. ${Number(iso.slice(5, 7))}.`);
 export const mondayOf = iso => isoOf(new Date(utc(iso) - ((weekday(iso) + 6) % 7) * DAY_MS));
 export const addDays = (iso, n) => isoOf(new Date(utc(iso).getTime() + n * DAY_MS));
-export const dayLabel = (iso, withDate) => WEEKDAYS[weekday(iso)] + (withDate ? ` ${shortDate(iso)}` : '');
+export const dayLabel = (iso, withDate, lang = 'sl') => (WEEKDAYS[lang] || WEEKDAYS.sl)[weekday(iso)] + (withDate ? ` ${shortDate(iso, lang)}` : '');
 
 // Monday–Friday from start to end (inclusive)
 export function schoolDays(start, end) {
@@ -51,14 +59,14 @@ export function dayRange(conn) {
 
 // Labels and order of all days from their dates (days without a date — very old data — keep their label, after the rest)
 export function relabelDays(conn) {
-  const { multi_week } = dayRange(conn);
+  const { multi_week } = dayRange(conn), lang = contentLangOf(conn);
   const days = conn.prepare('SELECT id, date, label FROM day ORDER BY date IS NULL, date, sort_order, id').all();
   const kept = new Set(days.filter(d => !d.date).map(d => d.label));
   const up = conn.prepare('UPDATE day SET label = ?, sort_order = ? WHERE id = ?');
   days.forEach((d, i) => up.run(`#${d.id}`, i + 1, d.id));   // free every label first (label is UNIQUE)
   days.forEach((d, i) => {
     let label = d.label;
-    if (d.date) { label = dayLabel(d.date, multi_week); if (kept.has(label)) label = dayLabel(d.date, true); }
+    if (d.date) { label = dayLabel(d.date, multi_week, lang); if (kept.has(label)) label = dayLabel(d.date, true, lang); }
     up.run(label, i + 1, d.id);
   });
 }

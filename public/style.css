@@ -37,8 +37,8 @@ header { background: var(--header); border-bottom: 1px solid var(--line); paddin
 header::after { content: ""; position: absolute; top: 0; bottom: -1px; right: 0; width: 1px; border: 0 solid;
   border-image: linear-gradient(to top, var(--header-line, var(--line)) 1px, var(--header) 1px) 0 fill / 0 / 0 20000px 0 0; }
 h1 { font-size: 18px; margin: 0 0 4px; }
-h1 .round, h1 .theme { font-size: 13px; font-weight: normal; margin-left: 12px; }
-h1 .round select, h1 .theme select { font-size: 13px; }
+h1 .round, h1 .theme, h1 .lang { font-size: 13px; font-weight: normal; margin-left: 12px; }
+h1 .round select, h1 .theme select, h1 .lang select { font-size: 13px; }
 h2 { font-size: 16px; margin: 16px 0 6px; }
 nav a { margin-right: 12px; color: var(--link); text-decoration: none; }
 nav a.active { font-weight: bold; text-decoration: underline; }
@@ -244,7 +244,7 @@ html[data-theme="aurora"] h1 {
   background: linear-gradient(90deg, #c4b5fd 0, #67e8f9 130px, #f9a8d4 230px); -webkit-background-clip: text; background-clip: text;
   -webkit-text-fill-color: transparent; letter-spacing: .2px;
 }
-html[data-theme="aurora"] h1 .round, html[data-theme="aurora"] h1 .theme { -webkit-text-fill-color: var(--fg); color: var(--fg); }
+html[data-theme="aurora"] h1 .round, html[data-theme="aurora"] h1 .theme, html[data-theme="aurora"] h1 .lang { -webkit-text-fill-color: var(--fg); color: var(--fg); }
 html[data-theme="aurora"] #staging, html[data-theme="aurora"] #staging .commit { -webkit-text-fill-color: #ff4d6d; color: #ff4d6d; text-shadow: 0 0 10px rgba(255, 77, 109, .5); }
 html[data-theme="aurora"] h2 {
   background: linear-gradient(90deg, #c4b5fd, #67e8f9); -webkit-background-clip: text; background-clip: text;

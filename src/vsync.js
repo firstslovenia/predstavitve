@@ -1,5 +1,6 @@
 // Import student timetables from the easistent-tt API behind v.sync.si
 // (https://github.com/MaticBabnik/easistent-tt). GET /all?week=N returns every class's lessons for that week.
+import { T } from './i18n.js';
 const BASE = process.env.EATT_URL || 'https://182.eatt.sync.si';
 const CACHE_MS = 5 * 60 * 1000;
 const cache = new Map(); // key -> { at, data }
@@ -13,9 +14,9 @@ async function fetchWeek(week) {
   let res;
   for (let attempt = 1; ; attempt++) {   // one retry: the API is sometimes slow or briefly unreachable
     try { res = await fetch(url, { headers: { 'User-Agent': 'predstavitve-timetable-import' }, signal: AbortSignal.timeout(20000) }); break; }
-    catch (e) { if (attempt >= 2) throw new Error('v.sync.si trenutno ni dosegljiv — poskusi znova čez minuto'); }
+    catch (e) { if (attempt >= 2) throw new Error(T('v.sync.si trenutno ni dosegljiv — poskusi znova čez minuto')); }
   }
-  if (!res.ok) throw new Error(`v.sync.si API vrnil ${res.status}`);
+  if (!res.ok) throw new Error(T('v.sync.si API vrnil {status}', { status: res.status }));
   const data = await res.json();
   cache.set(key, { at: Date.now(), data });
   return data;
@@ -74,7 +75,7 @@ export async function classLessons(className, days, ourTeachers) {
   for (const [dayId, { week, dayIndex }] of Object.entries(map)) {
     const data = await fetchWeek(week);
     const cls = data.classes.find(c => norm(c.display) === norm(className));
-    if (!cls) throw new Error(`Oddelka "${className}" ni na v.sync.si`);
+    if (!cls) throw new Error(T('Oddelka "{name}" ni na v.sync.si', { name: className }));
     classKey = cls.key;
     const teachers = new Map(data.teachers.map(t => [t.key, t]));
     const bySlot = new Map();

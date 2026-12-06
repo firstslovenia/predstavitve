@@ -5,32 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Predstavitve po razredih</title>
   <link rel="stylesheet" href="/style.css">
+  <!-- texts marked data-t are translated by main.js (public/js/i18n.js) -->
   <!-- theme before the first paint: "" = follow the system, "light" / "dark" / "aurora" = chosen in the header -->
   <script>{ const t = localStorage.getItem('pref.theme'); if (t) document.documentElement.dataset.theme = t; }</script>
 </head>
 <body>
   <header>
-    <h1>Predstavitve po razredih <b id="staging" hidden>STAGING</b> <label class="round">Runda <select id="round"></select></label>
-      <label class="theme">Tema <select id="theme"><option value="">Samodejno</option><option value="light">Svetla</option><option value="dark">Temna</option><option value="aurora">Aurora</option></select></label></h1>
+    <h1><span data-t>Predstavitve po razredih</span> <b id="staging" hidden>STAGING</b> <label class="round"><span data-t>Runda</span> <select id="round"></select></label>
+      <label class="theme"><span data-t>Tema</span> <select id="theme"><option value="" data-t>Samodejno</option><option value="light" data-t>Svetla</option><option value="dark" data-t>Temna</option><option value="aurora">Aurora</option></select></label>
+      <label class="lang" title="Jezik / Language">🌐 <select id="lang"></select></label></h1>
     <nav>
-      <a href="#termini">Termini</a>
-      <a href="#minili">Minili termini</a>
-      <a href="#predstavitve">Predstavitve</a>
-      <a href="#urnik">Urnik</a>
-      <a href="#manjkam">Kdo lahko manjka</a>
-      <a href="#dijak">Urnik dijaka</a>
-      <a href="#opravicevanje">Opravičevanje</a>
-      <a href="#profesor">Urnik profesorja</a>
-      <a href="#manjkajoca">Manjkajoča opravičila</a>
-      <a href="#checklist">Checklist</a>
-      <a href="#emaili">Emaili</a>
-      <a href="#dijaki">Dijaki</a>
-      <a href="#nastavitve">Nastavitve</a>
-      <a href="#sql">SQL</a>
+      <a href="#termini" data-t>Termini</a>
+      <a href="#minili" data-t>Minili termini</a>
+      <a href="#predstavitve" data-t>Predstavitve</a>
+      <a href="#urnik" data-t>Urnik</a>
+      <a href="#manjkam" data-t>Kdo lahko manjka</a>
+      <a href="#dijak" data-t>Urnik dijaka</a>
+      <a href="#opravicevanje" data-t>Opravičevanje</a>
+      <a href="#profesor" data-t>Urnik profesorja</a>
+      <a href="#manjkajoca" data-t>Manjkajoča opravičila</a>
+      <a href="#checklist" data-t>Checklist</a>
+      <a href="#emaili" data-t>Emaili</a>
+      <a href="#dijaki" data-t>Dijaki</a>
+      <a href="#nastavitve" data-t>Nastavitve</a>
+      <a href="#sql" data-t>SQL</a>
     </nav>
     <div id="sim" hidden></div>
   </header>
-  <main id="app">Nalagam…</main>
+  <main id="app"></main>
   <div id="toast" hidden></div>
   <datalist id="teachers"></datalist>
   <script type="module" src="/js/main.js"></script>

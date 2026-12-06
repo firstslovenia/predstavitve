@@ -12,6 +12,7 @@ import pageEmaili from './pages/emaili.js';
 import pageDijaki from './pages/dijaki.js';
 import pageNastavitve from './pages/nastavitve.js';
 import pageSql from './pages/sql.js';
+import { LANGS, T, lang } from './i18n.js';
 
 // #hash → page (the nav in index.html links to these)
 const pages = {
@@ -26,11 +27,18 @@ async function route() {
   const name = pages[hash] ? hash : 'termini';
   document.querySelectorAll('header nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + name));
   // every navigation renders into a fresh container, so a slow page can't overwrite a newer one
-  const root = el('div', {}, 'Nalagam…');
+  const root = el('div', {}, T('Nalagam…'));
   app.replaceChildren(root);
-  try { await pages[name](root); } catch (e) { root.replaceChildren(el('p', {}, 'Napaka: ' + e.message)); }
+  try { await pages[name](root); } catch (e) { root.replaceChildren(el('p', {}, T('Napaka: ') + e.message)); }
 }
 const refresh = async () => { await loadMeta(); route(); };
+
+// Static texts of index.html in the chosen language; Jezik (language) switcher, kept per browser — reloads the page
+document.querySelectorAll('[data-t]').forEach(e => { e.textContent = T(e.textContent); });
+document.title = T('Predstavitve po razredih');
+const langSel = document.getElementById('lang');
+langSel.replaceChildren(...LANGS.map(([v, l]) => el('option', { value: v, selected: v === lang }, l)));
+langSel.addEventListener('change', () => { setPref('lang', langSel.value); location.reload(); });
 
 // Tema: Samodejno (system) / Svetla / Temna / Aurora — applied before the first paint by index.html
 const theme = document.getElementById('theme');
@@ -42,4 +50,4 @@ theme.addEventListener('change', () => {
 });
 document.getElementById('round').addEventListener('change', e => { setPref('round', e.target.value); refresh(); });
 window.addEventListener('hashchange', refresh);
-refresh().catch(e => (app.textContent = 'Ne morem doseči strežnika: ' + e.message));
+refresh().catch(e => (app.textContent = T('Ne morem doseči strežnika: ') + e.message));

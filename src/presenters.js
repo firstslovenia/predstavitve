@@ -9,7 +9,7 @@ const insert = (code, student) => one(`INSERT INTO presenter(class_code, positio
 // A new presenter row (student may be null = empty row to fill in), at most max_presenters per class
 export function addPresenter(code, student) {
   const max = settings().max_presenters;
-  if (count(code) >= max) throw new HttpError(400, `Oddelek ima že največ predavateljev (${max}) — mejo spremeniš v Nastavitvah`);
+  if (count(code) >= max) throw new HttpError(400, T('Oddelek ima že največ predavateljev ({max}) — mejo spremeniš v Nastavitvah', { max }));
   return insert(code, student);
 }
 

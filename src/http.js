@@ -1,5 +1,6 @@
 // HTTP plumbing: routes, request bodies, input validation, errors
 import { currentUser } from './auth.js';
+import { T } from './i18n.js';
 
 export class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; Object.assign(this, extra); }
@@ -18,21 +19,21 @@ export function route(method, pattern, handler, opts = {}) {
 
 async function readRaw(req, limit) {
   const chunks = []; let size = 0;
-  for await (const c of req) { size += c.length; if (size > limit) throw new HttpError(413, 'Datoteka je prevelika'); chunks.push(c); }
+  for await (const c of req) { size += c.length; if (size > limit) throw new HttpError(413, T('Datoteka je prevelika')); chunks.push(c); }
   return Buffer.concat(chunks);
 }
 async function readJson(req) {
   const buf = await readRaw(req, 5 * 1024 * 1024);
   if (!buf.length) return {};
-  try { return JSON.parse(buf.toString('utf8')); } catch { throw new HttpError(400, 'Neveljaven JSON'); }
+  try { return JSON.parse(buf.toString('utf8')); } catch { throw new HttpError(400, T('Neveljaven JSON')); }
 }
 
 // SQLite constraint errors → readable messages
 function dbError(e) {
   const m = String(e.message || '');
-  if (/UNIQUE constraint failed/.test(m)) return 'Ta vrednost že obstaja';
-  if (/FOREIGN KEY constraint failed/.test(m)) return 'Neznana vrednost (npr. profesor ni na seznamu Profesorji)';
-  if (/CHECK constraint failed|NOT NULL constraint failed/.test(m)) return 'Neveljavna vrednost';
+  if (/UNIQUE constraint failed/.test(m)) return T('Ta vrednost že obstaja');
+  if (/FOREIGN KEY constraint failed/.test(m)) return T('Neznana vrednost (npr. profesor ni na seznamu Profesorji)');
+  if (/CHECK constraint failed|NOT NULL constraint failed/.test(m)) return T('Neveljavna vrednost');
   return null;
 }
 
@@ -42,8 +43,8 @@ const json = (res, status, data) => res.writeHead(status, { 'Content-Type': 'app
 export async function dispatch(req, res, url) {
   try {
     const r = routes.find(r => r.method === req.method && r.re.test(url.pathname));
-    if (!r) throw new HttpError(404, 'Ni takšne poti');
-    if (r.admin && !currentUser().admin) throw new HttpError(403, 'Samo za admine');
+    if (!r) throw new HttpError(404, T('Ni takšne poti'));
+    if (r.admin && !currentUser().admin) throw new HttpError(403, T('Samo za admine'));
     const m = url.pathname.match(r.re);
     const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
     const body = r.raw ? await readRaw(req, 200 * 1024 * 1024) : ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJson(req) : {};
@@ -56,25 +57,25 @@ export async function dispatch(req, res, url) {
     const known = !e.status && dbError(e);
     const status = e.status || (known ? 400 : 500);
     if (status === 500) console.error(e);
-    json(res, status, { error: e.status ? e.message : known || 'Napaka na strežniku', confirm: e.confirm });
+    json(res, status, { error: e.status ? e.message : known || T('Napaka na strežniku'), confirm: e.confirm });
   }
 }
 
 // ---- input converters: value from the request → value for the database (or HttpError 400) ----
 export const text = v => (v === undefined || v === null || String(v).trim() === '' ? null : String(v).trim());
-export const required = label => v => { const s = text(v); if (!s) throw new HttpError(400, `Manjka ${label}`); return s; };
+export const required = label => v => { const s = text(v); if (!s) throw new HttpError(400, T('Manjka {label}', { label: T(label) })); return s; };
 export const int = v => {
   const s = text(v);
   if (s === null) return null;
   const n = Number(s);
-  if (!Number.isInteger(n)) throw new HttpError(400, `Ni celo število: ${s}`);
+  if (!Number.isInteger(n)) throw new HttpError(400, T('Ni celo število: {s}', { s }));
   return n;
 };
 export const bool = v => v === true || v === 1 || v === '1' || v === 'true';
-export const flag01 = v => { const s = text(v); if (s === null) return null; if (s === '0' || s === '1') return Number(s); throw new HttpError(400, 'Vrednost mora biti 0, 1 ali prazno'); };
-export const hhmm = label => v => { const s = text(v); if (s && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) throw new HttpError(400, `${label}: vpiši čas kot HH:MM`); return s; };
-export const email = v => { const s = text(v); if (s && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s)) throw new HttpError(400, `Neveljaven email: ${s}`); return s; };
-export const color = v => { const c = text(v); if (c && !/^#[0-9a-f]{6}$/i.test(c)) throw new HttpError(400, 'Barva mora biti #rrggbb'); return c; };
+export const flag01 = v => { const s = text(v); if (s === null) return null; if (s === '0' || s === '1') return Number(s); throw new HttpError(400, T('Vrednost mora biti 0, 1 ali prazno')); };
+export const hhmm = label => v => { const s = text(v); if (s && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) throw new HttpError(400, T('{label}: vpiši čas kot HH:MM', { label: T(label) })); return s; };
+export const email = v => { const s = text(v); if (s && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s)) throw new HttpError(400, T('Neveljaven email: {s}', { s })); return s; };
+export const color = v => { const c = text(v); if (c && !/^#[0-9a-f]{6}$/i.test(c)) throw new HttpError(400, T('Barva mora biti #rrggbb')); return c; };
 
 // "UPDATE t SET a = $2, b = $3 WHERE <where> RETURNING *" from the fields of body that are in `fields` ({ name: converter })
 export function updateSql(table, body, fields, where, whereParams) {
@@ -82,6 +83,6 @@ export function updateSql(table, body, fields, where, whereParams) {
   for (const [key, conv] of Object.entries(fields)) {
     if (key in body) { params.push(conv(body[key])); sets.push(`${key} = $${params.length}`); }
   }
-  if (!sets.length) throw new HttpError(400, 'Ni polj za posodobitev');
+  if (!sets.length) throw new HttpError(400, T('Ni polj za posodobitev'));
   return [`UPDATE ${table} SET ${sets.join(', ')} WHERE ${where} RETURNING *`, params];
 }
