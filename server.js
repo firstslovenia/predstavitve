@@ -12,6 +12,7 @@ import './src/routes/students.js';
 import './src/routes/reports.js';
 import './src/routes/checklist.js';
 import './src/routes/emails.js';
+import './src/routes/sql.js';
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.ico': 'image/x-icon' };
 async function serveStatic(res, pathname) {

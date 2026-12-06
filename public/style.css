@@ -322,3 +322,16 @@ html[data-theme="aurora"] .email-state.dirty { color: #fbbf24; }
 .teacher-cols td:first-child { width: 38%; }
 .teacher-cols td:last-child { width: 1.6em; }
 .teacher-cols td input.email { min-width: 0; }
+
+/* SQL */
+.sql-layout { display: flex; gap: 16px; align-items: flex-start; }
+.sql-main { flex: 1; min-width: 0; }
+.sql-input { display: block; width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; margin-bottom: 6px; resize: vertical; }
+.sql-out { overflow-x: auto; }
+.sql-error { color: var(--del); white-space: pre-wrap; }
+.sql-null { color: var(--placeholder); font-style: italic; }
+.sql-schema { width: 16em; flex: none; font-size: 13px; }
+.sql-schema h3 { margin: 0 0 2px; }
+.sql-schema ul { margin: 2px 0 6px; padding-left: 1.2em; }
+.sql-schema summary { cursor: pointer; }
+@media (max-width: 800px) { .sql-layout { flex-direction: column; } .sql-schema { width: auto; } }

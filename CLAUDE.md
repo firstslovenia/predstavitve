@@ -38,8 +38,9 @@ src/vsync.js         v.sync.si timetables (easistent-tt API)
 src/discord.js        daily Discord message with the day's presentations (webhook, scheduler)
 src/timetablecheck.js daily Discord message: the day's slots compared with v.sync.si (only reports)
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
+src/sqlconsole.js    SQL konzola: SELECT-only check, read-only query in a worker thread
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
-src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
+src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails, sql
 db/schema.sql        tables + views (v_class_slot, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
 public/js/main.js    hash router, round switcher, theme
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
@@ -111,6 +112,7 @@ dark theme with violet / cyan gradients and glows (kept per browser).
 | Checklist | — | `GET /api/checklist`, `PUT /api/checklist/:category/:teacher`, `DELETE /api/checklist/:category`; ticks in `teacher_check` |
 | Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`, `GET` / `PUT /api/email-signature`, `POST /api/email-signature/preview`; templates in `email_template` |
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
+| SQL | — | `POST /api/sql` `{ sql }`, `GET /api/sql/schema` (see SQL konzola) |
 | Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting` (incl. Discord), `period_time`, `class`, `teacher`, `day`, `stanje` |
 
 **Opravičevanje** and **Urnik profesorja**: ✕ at the end of a row hides it from view only, to copy the table without
@@ -307,6 +309,16 @@ Opravljeno. The nav shows how many still wait.
 Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now or starting within 10 minutes (period start − 10 min ≤ now < end;
 upcoming ones get `starts_in` and a dashed card with "Začne se čez N min"):
 as big cards: room (largest), teacher and subject on top, presenters below; class, slot and stanje small. Periods without both times in Nastavitve are never shown as running.
+
+### SQL konzola
+
+Page **SQL** runs one query on the selected round's database and shows the result as a table (Kopiraj tabelo works). For now
+only reading: the server (`src/sqlconsole.js`) accepts a single `SELECT` / `WITH … SELECT` (comments and strings are skipped
+when checking; a `;` followed by more text is refused), then runs it in a worker thread on its own connection opened
+`readOnly` with `PRAGMA query_only = 1` (so `WITH … DELETE` fails too), kills it after 5 s and returns at most 1000 rows
+(`truncated`). BLOBs are shown as `[BLOB n B]`, integers beyond JS range as text. The side list (`GET /api/sql/schema`)
+shows tables and views with their columns; clicking a name inserts it. The last query is kept per browser (`pref.sql`).
+There is no login in the app itself (as for the rest of it, e.g. Prenesi kopijo baze).
 
 ### Differences from the spreadsheet
 

@@ -40,6 +40,7 @@ const newest = () => rounds.reduce((a, b) => (b.id > a.id ? b : a));
 export const inRound = (id, fn) => context.run(rounds.find(r => r.id === Number(id)) || newest(), fn);
 export const currentRound = () => context.getStore() || newest();
 export const currentDb = () => conns.get(currentRound().id);
+export const currentDbFile = () => fileOf(currentRound());
 export const listRounds = () => rounds.map(pub);
 
 // Consistent copy of a round's database as one file
