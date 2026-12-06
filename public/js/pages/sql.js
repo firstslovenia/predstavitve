@@ -1,6 +1,8 @@
-// SQL: read-only SELECT queries on the current round's database (POST /api/sql), with the tables / views and their columns
+// SQL (admins only): any SQL on the current round's database (POST /api/sql), with the tables / views and their columns.
+// A statement that changes the database asks first; the server then saves a backup and runs it.
 import { el, hideableTable } from '../dom.js';
 import { get, pref, request, setPref } from '../api.js';
+import { loadMeta, meta } from '../meta.js';
 
 const EXAMPLES = [
   ['Predstavitve', 'SELECT * FROM v_class ORDER BY code'],
@@ -13,6 +15,10 @@ const vrstic = n => (n % 100 === 1 ? 'vrstica' : n % 100 === 2 ? 'vrstici' : [3,
 const cell = v => (v === null ? el('td', { class: 'sql-null', 'data-copy': '' }, 'NULL') : el('td', {}, String(v)));
 
 export default async function pageSql(root) {
+  if (!meta.admin) {
+    root.replaceChildren(el('h2', {}, 'SQL'), el('p', {}, `SQL konzola je samo za admine${meta.user ? ` (prijavljen si kot ${meta.user})` : ''}.`));
+    return;
+  }
   const schema = await get('/api/sql/schema').catch(() => []);
   const area = el('textarea', { class: 'sql-input', spellcheck: 'false', rows: 8, placeholder: 'SELECT * FROM v_class' });
   area.value = pref('sql', '');
@@ -24,20 +30,32 @@ export default async function pageSql(root) {
     area.focus(); area.selectionStart = area.selectionEnd = a + s.length;
   };
 
+  const post = body => request('/api/sql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   async function run() {
     const sql = area.value;
     setPref('sql', sql);
     out.replaceChildren(el('p', {}, 'Poganjam…'));
     try {
-      const res = await request('/api/sql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sql }) });
-      const data = await res.json().catch(() => ({}));
+      let res = await post({ sql });
+      let data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.confirm) {
+        if (!confirm(`${data.error}\n\nIzvedem ga na bazi runde "${meta.round.name}"? Prej se shrani kopija baze v data/backups/.\n\n${sql.trim().slice(0, 500)}`)) {
+          out.replaceChildren(el('p', {}, 'Preklicano, baza ni spremenjena.')); return;
+        }
+        out.replaceChildren(el('p', {}, 'Shranjujem kopijo in izvajam…'));
+        res = await post({ sql, confirmed: true });
+        data = await res.json().catch(() => ({}));
+      }
       if (!res.ok) { out.replaceChildren(el('pre', { class: 'sql-error' }, data.error || `Napaka ${res.status}`)); return; }
+      const info = data.write
+        ? el('p', { class: 'sql-info sql-write' }, `Baza spremenjena${data.changes != null ? ` · ${data.changes} ${vrstic(data.changes)}` : ''} · ${data.ms} ms · kopija prej: ${data.backup}`)
+        : el('p', { class: 'sql-info' }, `${data.rows.length}${data.truncated ? '+' : ''} ${vrstic(data.rows.length)} · ${data.ms} ms`,
+          data.truncated && el('b', {}, ` — prikazanih je samo prvih ${data.max}, dodaj LIMIT ali WHERE`));
+      if (data.write) loadMeta().catch(() => {});   // the change may touch what the header / other pages show
+      if (data.write && !data.columns.length) { out.replaceChildren(info); return; }
       const rows = data.rows.map(r => el('tr', {}, r.map(cell)));
       const empty = el('tr', {}, el('td', { colspan: Math.max(1, data.columns.length) }, 'Ni vrstic.'));
-      out.replaceChildren(
-        el('p', { class: 'sql-info' }, `${data.rows.length}${data.truncated ? '+' : ''} ${vrstic(data.rows.length)} · ${data.ms} ms`,
-          data.truncated && el('b', {}, ` — prikazanih je samo prvih ${data.max}, dodaj LIMIT ali WHERE`)),
-        ...hideableTable(data.columns, rows, empty));
+      out.replaceChildren(info, ...hideableTable(data.columns, rows, empty));
     } catch (e) { out.replaceChildren(el('pre', { class: 'sql-error' }, 'Ne morem doseči strežnika: ' + e.message)); }
   }
   area.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); run(); } });
@@ -51,7 +69,7 @@ export default async function pageSql(root) {
 
   root.replaceChildren(
     el('h2', {}, 'SQL'),
-    el('p', {}, el('small', {}, 'Poizvedbe na bazi izbrane runde. Zaenkrat je dovoljen samo en SELECT (ali WITH … SELECT); baza se odpre samo za branje, poizvedba se prekine po 5 s, prikaže se največ 1000 vrstic.')),
+    el('p', {}, el('small', {}, 'Poizvedbe na bazi izbrane runde (samo admini). Branje se izvede samo za branje, prekine se po 5 s in prikaže največ 1000 vrstic. Stavek, ki spreminja bazo (UPDATE, INSERT, DELETE, ALTER …, ali več stavkov z ;), najprej vpraša za potrditev, nato se shrani kopija baze v data/backups/ in stavek se izvede.')),
     el('div', { class: 'sql-layout' },
       el('div', { class: 'sql-main' },
         area,

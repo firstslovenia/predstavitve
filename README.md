@@ -52,3 +52,5 @@ a `.db` in Nastavitve.
 | `TZ` | time zone for the daily Discord message and Minili termini (Docker: Europe/Ljubljana) |
 | `DISCORD_WEBHOOK_URL` | fallback webhook when Nastavitve has none; the only one used on staging |
 | `STAGING=1` | staging mode (red header, simulated time with `?time=…`, `[STAGING]` Discord messages) |
+| `ADMIN_USERS` | comma-separated Basic auth user names that are admins (SQL page, full Kdo lahko manjka); `*` = everyone (local only) |
+| `AUTH_USER_HEADER` | optional header in which the reverse proxy sends the logged-in user (e.g. `X-Remote-User`); otherwise the user name from the `Authorization` header is used (Nginx Proxy Manager: access list → Pass Auth to Host) |

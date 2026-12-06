@@ -49,7 +49,9 @@ function snapshot(file, conn = currentDb()) { rmSync(file, { force: true }); con
 // Copy of the current round's database in data/backups/ before a bulk change (e.g. "pred-uvozom-rur"); returns its path
 export function backupCurrent(what) {
   mkdirSync(BACKUP_DIR, { recursive: true });
-  const file = path.join(BACKUP_DIR, `${path.basename(fileOf(currentRound()), '.db')}-${what}-${stamp()}.db`);
+  const base = path.join(BACKUP_DIR, `${path.basename(fileOf(currentRound()), '.db')}-${what}-${stamp()}`);
+  let file = `${base}.db`;
+  for (let n = 2; existsSync(file); n++) file = `${base}-${n}.db`;   // two changes in the same second keep both copies
   snapshot(file);
   return rel(file);
 }

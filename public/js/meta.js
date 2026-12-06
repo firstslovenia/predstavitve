@@ -16,6 +16,8 @@ export async function loadMeta() {
   badge.replaceChildren('STAGING', meta.commit ? el('a', { class: 'commit', href: `https://github.com/firstslovenia/predstavitve/commit/${meta.commit}`,
     target: '_blank', rel: 'noopener', title: `Commit ${meta.commit}` }, meta.commit.slice(0, 7)) : '');
   simBanner();
+  // SQL only for admins (ADMIN_USERS; the server refuses everyone else too)
+  document.querySelector('nav a[href="#sql"]').hidden = !meta.admin;
   document.querySelector('nav a[href="#minili"]')?.replaceChildren('Minili termini', meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
 }
 

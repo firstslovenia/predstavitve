@@ -26,7 +26,7 @@ route('GET', '/api/willing', () =>
      WHERE l.willing = 1
      ORDER BY st.student_class IS NULL, st.student_class, l.student_name`));
 
-// Kdo lahko manjka, admin view (?admin=true): every student and what they have at one hour (lesson, flags, presentations).
+// Kdo lahko manjka, admin view (admins only, ADMIN_USERS): every student and what they have at one hour (lesson, flags, presentations).
 // subject '/' = free (empty hour of an imported timetable); alternatives = unchosen parallel groups (JSON); no row and
 // never imported = unknown (subject null).
 route('GET', '/api/students-at', (_, __, query) => {
@@ -38,7 +38,7 @@ route('GET', '/api/students-at', (_, __, query) => {
                     WHERE p.student_name = st.name AND v.day_id = $1 AND v.period = $2) AS presenting
               FROM student st LEFT JOIN student_lesson l ON l.student_name = st.name AND l.day_id = $1 AND l.period = $2
              ORDER BY st.student_class IS NULL, st.student_class, st.name`, [day, period]);
-});
+}, { admin: true });
 
 // Sheet "UrnikDijaka": one student's presentations (vsi = 'Ne': only hours with Jaka = 1)
 route('GET', '/api/student-schedule', (_, __, query) =>
