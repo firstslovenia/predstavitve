@@ -26,6 +26,11 @@ services:
       # Discord webhook of a separate test channel (daily message + "Pošlji test", marked [STAGING]). Set it as a
       # stack environment variable of the staging stack in Portainer, never here; empty = staging posts nothing.
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
+      # Admins (SQL page, every student on Kdo lahko manjka): comma-separated Basic auth user names of the reverse proxy,
+      # e.g. "jaka,ana". Set as a stack environment variable in Portainer. The proxy must pass the login on (Nginx Proxy
+      # Manager: access list → "Pass Auth to Host"), or set AUTH_USER_HEADER to a header it fills with the user name.
+      ADMIN_USERS: ${ADMIN_USERS:-}
+      AUTH_USER_HEADER: ${AUTH_USER_HEADER:-}
     volumes:
       - predstavitve-staging-data:/app/data   # staging's own databases + backups, never production's
     networks:

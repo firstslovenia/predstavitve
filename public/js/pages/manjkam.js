@@ -2,7 +2,7 @@
 // as a day × period grid. Clicking an hour lists the students (class, lesson then, presentations they already have)
 // and the unconfirmed classes with their lesson at that hour (v.sync.si); "Dodeli to uro" makes it the class's slot.
 import { el, legend, toast, txt } from '../dom.js';
-import { api, get, hashParams, pref, setPref } from '../api.js';
+import { api, get, pref, setPref } from '../api.js';
 import { meta, periodCell, periodTime, periods, willingText } from '../meta.js';
 
 const dijakov = n => `${n} ${n % 100 === 1 ? 'dijak' : n % 100 === 2 ? 'dijaka' : [3, 4].includes(n % 100) ? 'dijaki' : 'dijakov'}`;
@@ -22,8 +22,8 @@ export default async function pageManjkam(root) {
   // Unconfirmed classes (stanje not potrjeno / opravljeno) and what they have at that hour, with "Dodeli to uro"
   let hourReq = 0;
 
-  // ?admin=true (undocumented): every student and what they have at the clicked hour
-  const admin = [hashParams(), new URLSearchParams(location.search)].some(x => x.get('admin') === 'true');
+  // Admins (ADMIN_USERS, from the proxy's Basic auth login): every student and what they have at the clicked hour
+  const admin = meta.admin;
   let allReq = 0;
   async function allStudentsSection(day, p, box, open) {
     const req = ++allReq;

@@ -1,16 +1,19 @@
 // HTTP plumbing: routes, request bodies, input validation, errors
+import { currentUser } from './auth.js';
+
 export class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; Object.assign(this, extra); }
 }
 // A handler returns this to send a file download instead of JSON
 export class FileResponse { constructor(buffer, filename) { this.buffer = buffer; this.filename = filename; } }
 
-// ---- routes: route('GET', '/api/x/:id', (params, body, query) => result, { raw }) ----
+// ---- routes: route('GET', '/api/x/:id', (params, body, query) => result, { raw, admin }) ----
+// admin: only users in ADMIN_USERS (src/auth.js), everyone else gets 403
 const routes = [];
 export function route(method, pattern, handler, opts = {}) {
   const keys = [];
   const re = new RegExp('^' + pattern.replace(/:(\w+)/g, (_, k) => { keys.push(k); return '([^/]+)'; }) + '$');
-  routes.push({ method, re, keys, handler, raw: !!opts.raw });
+  routes.push({ method, re, keys, handler, raw: !!opts.raw, admin: !!opts.admin });
 }
 
 async function readRaw(req, limit) {
@@ -40,6 +43,7 @@ export async function dispatch(req, res, url) {
   try {
     const r = routes.find(r => r.method === req.method && r.re.test(url.pathname));
     if (!r) throw new HttpError(404, 'Ni takšne poti');
+    if (r.admin && !currentUser().admin) throw new HttpError(403, 'Samo za admine');
     const m = url.pathname.match(r.re);
     const params = Object.fromEntries(r.keys.map((k, i) => [k, decodeURIComponent(m[i + 1])]));
     const body = r.raw ? await readRaw(req, 200 * 1024 * 1024) : ['POST', 'PUT', 'PATCH'].includes(req.method) ? await readJson(req) : {};

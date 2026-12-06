@@ -1,16 +1,66 @@
 // Read-only pages: Urnik, Urnik dijaka, Opravičevanje, Urnik profesorja, Manjkajoča opravičila
 import { el, hideableTable, input, legend, select, txt } from '../dom.js';
 import { get, pref, qs, setPref } from '../api.js';
-import { CLASH_LEGEND, countClass, grid, meta, periodCell, statusClass } from '../meta.js';
+import { CLASH_LEGEND, countClass, grid, meta, periodCell, periodTime, statusClass } from '../meta.js';
 
-// Sheet "Urnik": which class presents when
+// Sheet "Urnik": which class presents when. Clicking an hour shows its presentations beside the grid: room, teacher,
+// subject, stanje, comment and every presenter (oddelek, their own lesson then, excused / Jaka).
+const presenterClass = r => (r.opravicilo === 1 ? 'c-green' : r.jaka === 1 ? 'c-yellow' : r.jaka === 0 ? 'c-lav' : '');
+const presenterState = r => (r.subject_at_hour === '/' ? 'prosto' : r.opravicilo === 1 ? 'opravičen' : r.jaka === 1 ? 'verjetno lahko' : r.jaka === 0 ? 'profesor ni obveščen' : '');
 export async function pageUrnik(root) {
-  const rows = await get('/api/schedule');
+  const [rows, presenters] = await Promise.all([get('/api/schedule'), get('/api/schedule-presenters')]);
+  const at = (d, p) => rows.filter(r => r.day_id === d && r.period === p);
+  const panel = el('aside', { class: 'hour-drawer', hidden: true });
+  const close = () => { panel.hidden = true; root.querySelectorAll('td.focus').forEach(x => x.classList.remove('focus')); };
+  const onKey = e => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('hashchange', () => document.removeEventListener('keydown', onKey), { once: true });
+
+  function showHour(key) {
+    panel.hidden = false;
+    const [d, p] = key.split('-').map(Number);
+    const day = meta.days.find(x => x.id === d);
+    if (!day || !p) { close(); return; }
+    const list = at(d, p);
+    const who = list.flatMap(c => presenters.filter(x => x.class_code === c.code));
+    panel.replaceChildren(...[
+      el('button', { type: 'button', class: 'del drawer-close', title: 'Zapri (Esc)', onclick: close }, '✕'),
+      el('h3', {}, `${day.label}, ${p}. ura${periodTime(p) ? ` (${periodTime(p)})` : ''}`),
+      !list.length && el('p', {}, 'Ob tej uri ni predstavitev.'),
+      list.length > 1 && el('p', {}, `⚠ ${list.length} predstavitve hkrati. Predavatelji skupaj: ${who.length}.`),
+      ...list.map(c => {
+        const mine = presenters.filter(x => x.class_code === c.code);
+        const comment = c.comment ? c.comment.replace(/^!\s*/, '') : '';
+        return el('div', { class: 'hour-card' },
+          el('h4', {}, el('span', { class: 'code ' + countClass(c.n_presenters) }, c.code),
+            el('small', { class: 'status ' + statusClass(c.status) }, c.status)),
+          el('table', { class: 'hour-info' }, el('tbody', {},
+            el('tr', {}, el('th', {}, 'Učilnica'), el('td', {}, txt(c.room) || '—')),
+            el('tr', {}, el('th', {}, 'Profesor'), el('td', {}, txt(c.teacher) || '—')),
+            el('tr', {}, el('th', {}, 'Predmet'), el('td', {}, c.subject === '/' ? 'prosto' : txt(c.subject) || '—')),
+            el('tr', {}, el('th', {}, 'Stanje'), el('td', {}, txt(c.stanje) || '—')),
+            comment && el('tr', {}, el('th', {}, 'Komentar'), el('td', {}, (c.comment.startsWith('!') ? '❗ ' : '💬 ') + comment)))),
+          mine.length
+            ? el('table', { class: 'willing-list' },
+              el('thead', {}, el('tr', {}, ['Predavatelj', 'Oddelek', 'Ima takrat', 'Profesor', 'Opravičilo'].map(h => el('th', {}, h)))),
+              el('tbody', {}, mine.map(r => el('tr', { class: presenterClass(r) },
+                el('td', {}, el('a', { href: '#dijak', title: 'Odpri urnik dijaka', onclick: e => { e.preventDefault(); setPref('dijak.name', r.name); location.hash = '#dijak'; } }, r.name)),
+                el('td', {}, txt(r.student_class)),
+                el('td', {}, r.subject_at_hour === '/' ? 'prosto' : txt(r.subject_at_hour)),
+                el('td', {}, txt(r.profesor)),
+                el('td', {}, presenterState(r))))))
+            : el('p', {}, 'Ni še predavateljev.'));
+      })].filter(Boolean));
+  }
+
   root.replaceChildren(el('h2', {}, 'Urnik predstavitev'),
-    grid((dayId, p) => rows.filter(r => r.day_id === dayId && r.period === p).map(r =>
-      el('span', { class: 'code ' + countClass(r.n_presenters), title: `${r.n_presenters} predavateljev — ${r.teacher || ''}, uč. ${r.room || ''}` },
-        r.code, el('small', { class: 'status' }, r.status)))),
-    legend([['c-red', 'Ni predavateljev'], ['c-orange', '1 predavatelj'], ['c-green', '2 ali več predavateljev'], CLASH_LEGEND]));
+    el('p', {}, 'Klikni uro, da vidiš učilnico, profesorja, predmet in vse predavatelje ob tej uri.'),
+    grid((dayId, p) => at(dayId, p).map(r =>
+        el('span', { class: 'code ' + countClass(r.n_presenters), title: `${r.n_presenters} predavateljev — ${r.teacher || ''}, uč. ${r.room || ''}` },
+          r.code, el('small', { class: 'status' }, r.status))), td => showHour(td.dataset.cell)),
+    panel,
+    legend([['c-red', 'Ni predavateljev'], ['c-orange', '1 predavatelj'], ['c-green', '2 ali več predavateljev'], CLASH_LEGEND,
+      ['c-green', 'Predavatelj: opravičen ali prosta ura'], ['c-yellow', 'Predavatelj: Jaka = 1'], ['c-lav', 'Predavatelj: Jaka = 0']]));
 }
 
 // A page with controls whose values are remembered (pref prefix) and a part that reloads when they change

@@ -6,6 +6,7 @@ import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
 import { alertList, checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendAlertTest, sendDay, webhookUrl } from '../discord.js';
 import { COMMIT, STAGING, localNow, simNow } from '../config.js';
+import { currentUser } from '../auth.js';
 
 // Everything the pages need for their dropdowns and headers
 route('GET', '/api/meta', () => ({
@@ -23,7 +24,11 @@ route('GET', '/api/meta', () => ({
   staging: STAGING,
   commit: COMMIT,          // git commit the server runs from (null when unknown)
   simulated: !!simNow(),  // staging only: this page simulates a time (?time= → X-Sim-Now)
+  ...currentUser(),       // user: the proxy's Basic auth login (or null), admin: in ADMIN_USERS (src/auth.js)
 }));
+
+// Who the server thinks you are: { user, admin }
+route('GET', '/api/me', () => currentUser());
 
 // ---- rounds ----
 route('GET', '/api/rounds', () => listRounds());

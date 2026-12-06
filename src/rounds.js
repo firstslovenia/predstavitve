@@ -40,6 +40,7 @@ const newest = () => rounds.reduce((a, b) => (b.id > a.id ? b : a));
 export const inRound = (id, fn) => context.run(rounds.find(r => r.id === Number(id)) || newest(), fn);
 export const currentRound = () => context.getStore() || newest();
 export const currentDb = () => conns.get(currentRound().id);
+export const currentDbFile = () => fileOf(currentRound());
 export const listRounds = () => rounds.map(pub);
 
 // Consistent copy of a round's database as one file
@@ -48,7 +49,9 @@ function snapshot(file, conn = currentDb()) { rmSync(file, { force: true }); con
 // Copy of the current round's database in data/backups/ before a bulk change (e.g. "pred-uvozom-rur"); returns its path
 export function backupCurrent(what) {
   mkdirSync(BACKUP_DIR, { recursive: true });
-  const file = path.join(BACKUP_DIR, `${path.basename(fileOf(currentRound()), '.db')}-${what}-${stamp()}.db`);
+  const base = path.join(BACKUP_DIR, `${path.basename(fileOf(currentRound()), '.db')}-${what}-${stamp()}`);
+  let file = `${base}.db`;
+  for (let n = 2; existsSync(file); n++) file = `${base}-${n}.db`;   // two changes in the same second keep both copies
   snapshot(file);
   return rel(file);
 }

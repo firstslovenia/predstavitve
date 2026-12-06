@@ -38,8 +38,10 @@ src/vsync.js         v.sync.si timetables (easistent-tt API)
 src/discord.js        daily Discord message with the day's presentations (webhook, scheduler)
 src/timetablecheck.js daily Discord message: the day's slots compared with v.sync.si (only reports)
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
+src/sqlconsole.js    SQL konzola: read-only run in a worker thread, confirmed changes after a backup
+src/auth.js          user from the proxy's Basic auth (AUTH_USER_HEADER / Authorization), admins (ADMIN_USERS)
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
-src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails
+src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails, sql
 db/schema.sql        tables + views (v_class_slot, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
 public/js/main.js    hash router, round switcher, theme
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
@@ -102,8 +104,8 @@ dark theme with violet / cyan gradients and glows (kept per browser).
 | Termini | Profesorji(editstanje) | `class`, `slot_option`; Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
 | Minili termini | — | `GET /api/passed`, `GET /api/current`, `POST /api/classes/:code/done` |
 | Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
-| Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
-| Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) and the unconfirmed classes (`GET /api/unconfirmed-at`, see below) |
+| Urnik | Urnik | `GET /api/schedule`, `GET /api/schedule-presenters` — hours with 2+ presentations are blue (⚠ N hkrati); clicking an hour opens a panel (✕ / Esc closes it) with each presentation's room, teacher, subject, stanje, comment and its presenters (oddelek, their lesson then, excused / Jaka; a name opens Urnik dijaka) |
+| Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) and the unconfirmed classes (`GET /api/unconfirmed-at`, see below); admins also get every student at that hour (`GET /api/students-at`, admin only) |
 | Urnik dijaka | UrnikDijaka | `GET /api/student-schedule` |
 | Opravičevanje | UrnikOpravičevanje | `GET /api/excuses` |
 | Urnik profesorja | UrnikProfesorja | `GET /api/teacher-schedule` |
@@ -111,6 +113,7 @@ dark theme with violet / cyan gradients and glows (kept per browser).
 | Checklist | — | `GET /api/checklist`, `PUT /api/checklist/:category/:teacher`, `DELETE /api/checklist/:category`; ticks in `teacher_check` |
 | Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`, `GET` / `PUT /api/email-signature`, `POST /api/email-signature/preview`; templates in `email_template` |
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
+| SQL | — | admins only: `POST /api/sql` `{ sql, confirmed }`, `GET /api/sql/schema` (see SQL konzola) |
 | Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting` (incl. Discord), `period_time`, `class`, `teacher`, `day`, `stanje` |
 
 **Opravičevanje** and **Urnik profesorja**: ✕ at the end of a row hides it from view only, to copy the table without
@@ -307,6 +310,34 @@ Opravljeno. The nav shows how many still wait.
 Above it, **Trenutno poteka** (`GET /api/current`) shows the presentation(s) running right now or starting within 10 minutes (period start − 10 min ≤ now < end;
 upcoming ones get `starts_in` and a dashed card with "Začne se čez N min"):
 as big cards: room (largest), teacher and subject on top, presenters below; class, slot and stanje small. Periods without both times in Nastavitve are never shown as running.
+
+### Users and admins
+
+The app has no login of its own: the reverse proxy's Basic auth is in front of it. The page's JS can't read that login,
+so the server works out the user per request (`src/auth.js`): from the header named in `AUTH_USER_HEADER` when it is set
+and filled (the proxy must set / overwrite it, e.g. nginx `proxy_set_header X-Remote-User $remote_user;`), otherwise
+from the user name in `Authorization: Basic …` (the password is not checked; Nginx Proxy Manager passes the header only
+with the access list's **Pass Auth to Host**). Users listed in `ADMIN_USERS` (comma-separated, case ignored; `*` = everyone,
+for local development only) are admins. `GET /api/me` and `GET /api/meta` return `{ user, admin }`. A route registered with
+`route(…, { admin: true })` answers 403 "Samo za admine" to everyone else; this is the real check, the hidden nav link only
+follows it. Trusting these headers is safe only because the app is reachable through the proxy alone (no published port).
+
+Admin only: the SQL page (nav link hidden for others) and the "Vsi dijaki ob tej uri" list on Kdo lahko manjka, shown
+right away for admins (it used to need `?admin=true`).
+
+### SQL konzola
+
+Page **SQL** (admins only) runs SQL on the selected round's database and shows the result as a table (Kopiraj tabelo works).
+A single statement is first run read-only (`src/sqlconsole.js`): in a worker thread on its own connection opened `readOnly`
+with `PRAGMA query_only = 1`, killed after 5 s, at most 1000 rows (`truncated`). When SQLite refuses it because it would write
+(`UPDATE`, `INSERT`, `WITH … DELETE`, `ALTER` …) or the text has several statements (`;` followed by more), it is a change:
+the server answers 409 `{ confirm: true }`, the page asks (confirm() with the round's name and the SQL) and sends it again
+with `confirmed: true`. Then the round's database is copied to `data/backups/<round>-pred-sql-<time>.db` (a second change in
+the same second gets `-2`, …) and the SQL runs on the round's own connection (no time limit): one statement returns its
+`changes` and rows of a `RETURNING`; several run in one transaction (rolled back on an error) unless they contain their own
+`BEGIN` / `COMMIT`. The page shows "Baza spremenjena · N vrstic · kopija prej: …". BLOBs are shown as `[BLOB n B]`, integers
+beyond JS range as text. The side list (`GET /api/sql/schema`) shows tables and views with their columns; clicking a name
+inserts it. The last query is kept per browser (`pref.sql`).
 
 ### Differences from the spreadsheet
 

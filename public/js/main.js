@@ -11,11 +11,12 @@ import pageChecklist from './pages/checklist.js';
 import pageEmaili from './pages/emaili.js';
 import pageDijaki from './pages/dijaki.js';
 import pageNastavitve from './pages/nastavitve.js';
+import pageSql from './pages/sql.js';
 
 // #hash → page (the nav in index.html links to these)
 const pages = {
   termini: pageTermini, minili: pageMinili, predstavitve: pagePredstavitve, urnik: pageUrnik, manjkam: pageManjkam, dijak: pageDijak,
-  opravicevanje: pageOpravicevanje, profesor: pageProfesor, manjkajoca: pageManjkajoca, checklist: pageChecklist, emaili: pageEmaili, dijaki: pageDijaki, nastavitve: pageNastavitve,
+  opravicevanje: pageOpravicevanje, profesor: pageProfesor, manjkajoca: pageManjkajoca, checklist: pageChecklist, emaili: pageEmaili, dijaki: pageDijaki, nastavitve: pageNastavitve, sql: pageSql,
 };
 const app = document.getElementById('app');
 
