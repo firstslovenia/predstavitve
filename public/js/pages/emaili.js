@@ -196,7 +196,7 @@ export default async function pageEmaili(root) {
         chips,
         el('div', { class: 'table-tools' }, saveBtn, resetBtn, state),
         el('p', {}, el('small', {}, 'Predloge se shranijo v bazo te runde in se prenesejo v novo rundo. ',
-          data.signature ? 'Na koncu je tvoj podpis' : 'Podpisa ni', ' (', el('a', { href: '#nastavitve' }, 'Nastavitve → Email podpis'), ').'))),
+          data.signature ? 'Na koncu je tvoj podpis' : 'Podpisa ni', ' (', el('a', { href: '#nastavitve/podpis' }, 'Nastavitve → Email podpis'), ').'))),
       el('section', {}, el('h3', {}, 'Predogled'), preview)),
     el('h3', {}, 'Vsi emaili za Thunderbird'),
     exportBox);

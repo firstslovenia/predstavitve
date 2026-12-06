@@ -239,6 +239,11 @@ every request sends it as `X-Round`; without it the server uses the newest round
 
 ### Nastavitve
 
+Split into sub-pages with a side menu (`#nastavitve/<id>`, `#nastavitve` = the first; above the content on narrow
+screens): **Runde in baza** (`splosno`: rounds, database file), **Dnevi in ure** (`cas`: days, Omejitve, Časi ur),
+**Oddelki in stanja** (`oddelki`), **Profesorji** (`profesorji`: names, e-mails), **Email podpis** (`podpis`), **Discord**
+(`discord`, with the '!' alerts). Each sub-page loads only its own data; `SUBPAGES` in `public/js/pages/nastavitve.js`.
+
 - **Omejitve** — max periods per day (1–20), alternatives besides the primary option (0–10), presenters per class (1–20).
   A limit can't go below what is in use (the error says which class).
 - **Časi ur** — start / end of every period. Defaults are the school's bell times (1. ura 07:30–08:15 … 14. ura 18:50–19:35);

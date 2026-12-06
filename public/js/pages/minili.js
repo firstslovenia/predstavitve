@@ -43,7 +43,7 @@ export default async function pageMinili(root) {
     ...nowBlock,
     el('h2', {}, `Minili termini (${open.length})`),
     el('p', {}, 'Predstavitve, katerih izbrani termin je že minil (po koncu ure — čase ur nastaviš v ',
-      el('a', { href: '#nastavitve' }, 'Nastavitvah'), '). Ko je predstavitev opravljena, klikni Opravljeno.'),
+      el('a', { href: '#nastavitve/cas' }, 'Nastavitvah'), '). Ko je predstavitev opravljena, klikni Opravljeno.'),
     ...(hasDone ? [] : [el('p', { class: 'c-peach' }, 'Nobeno stanje ni označeno kot "Opravljeno" — označi ga v Nastavitvah → Stanja.')]),
     el('table', {}, head(''),
       el('tbody', {}, open.length ? open.map(r => el('tr', {}, cells(r), el('td', {}, doneButton(r))))

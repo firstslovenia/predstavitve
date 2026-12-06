@@ -1,4 +1,5 @@
-// Nastavitve: rounds, database file, limits, period times, classes, teachers, e-mail signature, Discord, days, stanja
+// Nastavitve, split into sub-pages with a side menu: rounds + database file, days + limits + period times,
+// classes + stanja, teachers, e-mail signature, Discord
 import { checkbox, el, emailFrame, input, legend, toast } from '../dom.js';
 import { api, clearPref, enc, get, now, pref, request, setPref } from '../api.js';
 import { loadMeta, meta, paintColor } from '../meta.js';
@@ -16,11 +17,28 @@ function parseSpec(spec, kind) {
   return [...new Set(out)];
 }
 
+// Sub-pages (#nastavitve/<id>), listed in the side menu; #nastavitve alone opens the first one
+const SUBPAGES = [
+  ['splosno', 'Runde in baza'],
+  ['cas', 'Dnevi in ure'],
+  ['oddelki', 'Oddelki in stanja'],
+  ['profesorji', 'Profesorji'],
+  ['podpis', 'Email podpis'],
+  ['discord', 'Discord'],
+];
+const subpage = () => {
+  const id = location.hash.slice(1).split('?')[0].split('/')[1];
+  return SUBPAGES.some(([s]) => s === id) ? id : SUBPAGES[0][0];
+};
+
 const delButton = (question, url, done) => el('button', { class: 'del', onclick: async () => { if (confirm(question)) { await api('DELETE', url); done(); } } }, '✕');
 
 export default async function pageNastavitve(root) {
   const reload = async () => { await loadMeta(); pageNastavitve(root); };
-  const [rounds, classes, sig, discord, alerts] = await Promise.all([get('/api/rounds'), get('/api/classes'), get('/api/email-signature'), get('/api/discord'), get('/api/discord/alerts')]);
+  const sub = subpage();
+  const load = (on, url) => (on === sub ? get(url) : null);   // only what the open sub-page shows
+  const [rounds, classes, sig, discord, alerts] = await Promise.all([load('splosno', '/api/rounds'), load('oddelki', '/api/classes'),
+    load('podpis', '/api/email-signature'), load('discord', '/api/discord'), load('discord', '/api/discord/alerts')]);
   const addForm = (label, onAdd) => {
     const i = el('input');
     return el('div', { class: 'controls' }, el('label', {}, label, i), el('button', { onclick: async () => { await onAdd(i.value); reload(); } }, 'Dodaj'));
@@ -28,7 +46,7 @@ export default async function pageNastavitve(root) {
 
   // ---- rounds ----
   const rName = el('input', { placeholder: 'npr. Marec 2027' }), rStudents = el('input', { type: 'checkbox' });
-  const roundsSection = [
+  const roundsSection = () => [
     el('h2', {}, 'Runde predstavitev'),
     el('p', {}, 'Vsaka runda ima svoje oddelke, termine, predavatelje in dijake; med rundami preklapljaš zgoraj (Runda). ' +
       'Nova runda prenese vse iz Nastavitev trenutne runde (omejitve, čase ur, oddelke, profesorje z emaili, dneve, stanja, predloge emailov); termini, stanja oddelkov in predavatelji so prazni.'),
@@ -49,27 +67,28 @@ export default async function pageNastavitve(root) {
   ];
 
   // ---- database file of this round ----
-  const dbFile = el('input', { type: 'file', accept: '.db,.sqlite,.sqlite3' });
-  const dbMsg = el('div', { class: 'report' }, sessionStorage.getItem('db.report') || '');
-  sessionStorage.removeItem('db.report');
-  const importDb = async () => {
-    const f = dbFile.files[0];
-    if (!f) { toast('Najprej izberi datoteko .db', true); return; }
-    if (!confirm(`Uvozim "${f.name}" v rundo "${meta.round.name}"? Vsi podatki te runde bodo zamenjani s podatki iz te datoteke.\nTrenutna baza runde se prej shrani v data/backups/.`)) return;
-    toast('Uvažam bazo …');
-    const send = confirmed => request('/api/db/import' + (confirmed ? '?confirm=1' : ''),
-      { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
-    let res = await send(false), data = await res.json().catch(() => ({}));
-    // a file from another round (or an older one) needs a second yes
-    if (res.status === 409 && data.confirm) {
-      if (!confirm(`${data.error}\n\nSi res prepričan, da želiš s to datoteko zamenjati vse podatke runde "${meta.round.name}"?`)) { toast('Uvoz preklican'); return; }
-      res = await send(true); data = await res.json().catch(() => ({}));
-    }
-    if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); dbMsg.textContent = '✗ ' + (data.error || `Napaka ${res.status}`); return; }
-    sessionStorage.setItem('db.report', `✓ Uvoženo: ${data.counts.class} oddelkov, ${data.counts.student} dijakov, ${data.counts.presenter} predavateljev, ${data.counts.teacher} profesorjev.\nPrejšnja baza je shranjena v ${data.backup}`);
-    toast('Baza uvožena'); reload();
+  const dbSection = () => {
+    const dbFile = el('input', { type: 'file', accept: '.db,.sqlite,.sqlite3' });
+    const dbMsg = el('div', { class: 'report' }, sessionStorage.getItem('db.report') || '');
+    sessionStorage.removeItem('db.report');
+    const importDb = async () => {
+      const f = dbFile.files[0];
+      if (!f) { toast('Najprej izberi datoteko .db', true); return; }
+      if (!confirm(`Uvozim "${f.name}" v rundo "${meta.round.name}"? Vsi podatki te runde bodo zamenjani s podatki iz te datoteke.\nTrenutna baza runde se prej shrani v data/backups/.`)) return;
+      toast('Uvažam bazo …');
+      const send = confirmed => request('/api/db/import' + (confirmed ? '?confirm=1' : ''),
+        { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: f });
+      let res = await send(false), data = await res.json().catch(() => ({}));
+      // a file from another round (or an older one) needs a second yes
+      if (res.status === 409 && data.confirm) {
+        if (!confirm(`${data.error}\n\nSi res prepričan, da želiš s to datoteko zamenjati vse podatke runde "${meta.round.name}"?`)) { toast('Uvoz preklican'); return; }
+        res = await send(true); data = await res.json().catch(() => ({}));
+      }
+      if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); dbMsg.textContent = '✗ ' + (data.error || `Napaka ${res.status}`); return; }
+      sessionStorage.setItem('db.report', `✓ Uvoženo: ${data.counts.class} oddelkov, ${data.counts.student} dijakov, ${data.counts.presenter} predavateljev, ${data.counts.teacher} profesorjev.\nPrejšnja baza je shranjena v ${data.backup}`);
+      toast('Baza uvožena'); reload();
   };
-  const dbSection = [
+  return [
     el('h2', {}, `Baza podatkov — runda ${meta.round.name}`),
     el('p', {}, 'Podatki trenutne runde so v eni datoteki. Prenesi kopijo za varnost ali uvozi prej shranjeno kopijo (zamenja samo to rundo).'),
     el('div', { class: 'controls' },
@@ -78,6 +97,7 @@ export default async function pageNastavitve(root) {
       el('button', { onclick: importDb }, 'Uvozi')),
     dbMsg,
   ];
+  };
 
   // ---- limits and period times ----
   const limit = (key, label, help) => el('label', { title: help }, label,
@@ -94,7 +114,7 @@ export default async function pageNastavitve(root) {
       el('td', {}, input(t.start_time, v => save('start_time', v), { type: 'time' })),
       el('td', {}, input(t.end_time, v => save('end_time', v), { type: 'time' })));
   };
-  const limitsSection = [
+  const limitsSection = () => [
     el('h2', {}, 'Omejitve'),
     el('div', { class: 'controls' },
       limit('max_periods', 'Največ ur na dan', 'Koliko ur prikažejo urniki (1–20)'),
@@ -111,15 +131,16 @@ export default async function pageNastavitve(root) {
   ];
 
   // ---- classes: generator, add, delete ----
-  const existing = new Set(classes.map(c => c.code)), checked = new Set();
-  const delBtn = el('button', { disabled: true, onclick: async () => {
-    if (!confirm(`Izbrišem ${checked.size} oddelkov (${[...checked].join(', ')}) z vsemi termini in predavatelji?`)) return;
-    for (const code of checked) await api('DELETE', `/api/classes/${enc(code)}`);
-    reload();
-  } }, 'Izbriši izbrane');
-  const toggle = (code, on) => {
-    on ? checked.add(code) : checked.delete(code);
-    delBtn.disabled = !checked.size; delBtn.textContent = checked.size ? `Izbriši izbrane (${checked.size})` : 'Izbriši izbrane';
+  const classesSection = () => {
+    const existing = new Set(classes.map(c => c.code)), checked = new Set();
+    const delBtn = el('button', { disabled: true, onclick: async () => {
+      if (!confirm(`Izbrišem ${checked.size} oddelkov (${[...checked].join(', ')}) z vsemi termini in predavatelji?`)) return;
+      for (const code of checked) await api('DELETE', `/api/classes/${enc(code)}`);
+      reload();
+    } }, 'Izbriši izbrane');
+    const toggle = (code, on) => {
+      on ? checked.add(code) : checked.delete(code);
+      delBtn.disabled = !checked.size; delBtn.textContent = checked.size ? `Izbriši izbrane (${checked.size})` : 'Izbriši izbrane';
   };
   const gSmer = el('input', { value: pref('gen.smer', 'G, E, R') }), gLet = el('input', { value: pref('gen.let', '1-4'), class: 'room' }),
     gOdd = el('input', { value: pref('gen.odd', 'A-D'), class: 'room' }), gPreview = el('div', { class: 'report' });
@@ -147,7 +168,7 @@ export default async function pageNastavitve(root) {
     toast(`Dodanih ${(await api('POST', '/api/classes/bulk', { codes: fresh })).created.length} oddelkov`); reload();
   };
   const newCode = el('input', { placeholder: 'npr. G4A', class: 'room' });
-  const classesSection = [
+  return [
     el('h2', {}, `Oddelki (${classes.length})`),
     el('p', {}, 'Generator ustvari vse kombinacije črka + številka + črka (npr. G, E, R × 1-4 × A-D → G1A … R4D). Obstoječi oddelki se preskočijo.'),
     el('div', { class: 'controls' },
@@ -162,6 +183,7 @@ export default async function pageNastavitve(root) {
       el('td', {}, el('small', {}, c.presenters.length ? `${c.presenters.length} predav.` : '')),
       el('td', {}, delButton(`Izbrišem oddelek ${c.code} z vsemi termini in predavatelji?`, `/api/classes/${enc(c.code)}`, reload)))))),
   ];
+  };
 
   // ---- teachers, days, stanja ----
   const stanjeRow = s => {
@@ -355,33 +377,35 @@ export default async function pageNastavitve(root) {
 
   // Teachers in as many side-by-side tables as fit the width (top to bottom, then the next column), so the long list
   // needs less scrolling. Split in JS: CSS columns don't break a table in Firefox. No header row: the placeholders say it.
-  const teacherRows = meta.teachers.map(t => el('tr', {},
-    el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide', placeholder: 'Ime Priimek' })),
-    el('td', {}, input(meta.teacher_emails?.[t], async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { email: v }); await loadMeta(); },
-      { class: 'email', type: 'email', placeholder: 'ime.priimek@…' })),
-    el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload))));
-  const teacherCols = el('div', { class: 'teacher-cols' });
-  let teacherColCount = 0;
-  const teacherObserver = new ResizeObserver(() => {
-    if (!teacherCols.isConnected) { teacherObserver.disconnect(); return; }
-    const colWidth = 32 * parseFloat(getComputedStyle(teacherCols).fontSize), gap = 24;   // keep in sync with style.css
-    const n = Math.max(1, Math.min(teacherRows.length, Math.floor((teacherCols.clientWidth + gap) / (colWidth + gap))));
-    if (n === teacherColCount) return;
-    teacherColCount = n;
-    const per = Math.ceil(teacherRows.length / n);
-    teacherCols.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
-    teacherCols.replaceChildren(...Array.from({ length: Math.ceil(teacherRows.length / per) },
-      (_, i) => el('table', {}, el('tbody', {}, teacherRows.slice(i * per, (i + 1) * per)))));
-  });
-  teacherObserver.observe(teacherCols);
-  const listsSection = [
-    el('h2', {}, `Profesorji (${meta.teachers.length})`),
-    addForm('Nov profesor', name => api('POST', '/api/teachers', { name })),
-    el('p', {}, 'Email se vpiše v polje Za (To) emailov na strani Emaili; brez njega ostane polje prazno.'),
-    teacherCols,
-    emailsImport(),
-    ...signatureSection(),
-    ...discordSection(),
+  const teachersSection = () => {
+    const teacherRows = meta.teachers.map(t => el('tr', {},
+      el('td', {}, input(t, async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { name: v }); reload(); }, { class: 'wide', placeholder: 'Ime Priimek' })),
+      el('td', {}, input(meta.teacher_emails?.[t], async v => { await api('PATCH', `/api/teachers/${enc(t)}`, { email: v }); await loadMeta(); },
+        { class: 'email', type: 'email', placeholder: 'ime.priimek@…' })),
+      el('td', {}, delButton(`Izbrišem ${t}?`, `/api/teachers/${enc(t)}`, reload))));
+    const teacherCols = el('div', { class: 'teacher-cols' });
+    let teacherColCount = 0;
+    const teacherObserver = new ResizeObserver(() => {
+      if (!teacherCols.isConnected) { teacherObserver.disconnect(); return; }
+      const colWidth = 32 * parseFloat(getComputedStyle(teacherCols).fontSize), gap = 24;   // keep in sync with style.css
+      const n = Math.max(1, Math.min(teacherRows.length, Math.floor((teacherCols.clientWidth + gap) / (colWidth + gap))));
+      if (n === teacherColCount) return;
+      teacherColCount = n;
+      const per = Math.ceil(teacherRows.length / n);
+      teacherCols.style.gridTemplateColumns = `repeat(${n}, minmax(0, 1fr))`;
+      teacherCols.replaceChildren(...Array.from({ length: Math.ceil(teacherRows.length / per) },
+        (_, i) => el('table', {}, el('tbody', {}, teacherRows.slice(i * per, (i + 1) * per)))));
+    });
+    teacherObserver.observe(teacherCols);
+    return [
+      el('h2', {}, `Profesorji (${meta.teachers.length})`),
+      addForm('Nov profesor', name => api('POST', '/api/teachers', { name })),
+      el('p', {}, 'Email se vpiše v polje Za (To) emailov na strani Emaili; brez njega ostane polje prazno.'),
+      teacherCols,
+      emailsImport(),
+    ];
+  };
+  const daysSection = () => [
     el('h2', {}, 'Dnevi predstavitev'),
     addForm('Nov dan', label => api('POST', '/api/days', { label })),
     el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Dan'), el('th', {}, 'Vrstni red'), el('th'))),
@@ -389,6 +413,8 @@ export default async function pageNastavitve(root) {
         el('td', {}, input(d.label, async v => { await api('PATCH', `/api/days/${d.id}`, { label: v }); reload(); }, { class: 'wide' })),
         el('td', {}, input(i, async v => { await api('PATCH', `/api/days/${d.id}`, { sort_order: v }); reload(); }, { class: 'num', type: 'number' })),
         el('td', {}, delButton(`Izbrišem ${d.label}?`, `/api/days/${d.id}`, reload)))))),
+  ];
+  const stanjaSection = () => [
     el('h2', {}, 'Stanja'),
     addForm('Novo stanje', label => api('POST', '/api/stanja', { label })),
     el('p', {}, 'Barva pobarva celico Stanje na strani Termini. "Potrjeno" = izbrana opcija oddelka s tem stanjem je krepka. ' +
@@ -397,5 +423,15 @@ export default async function pageNastavitve(root) {
       el('tbody', {}, meta.stanja.map(stanjeRow))),
   ];
 
-  root.replaceChildren(...roundsSection, ...dbSection, ...limitsSection, ...classesSection, ...listsSection);
+  const content = {
+    splosno: () => [...roundsSection(), ...dbSection()],
+    cas: () => [...daysSection(), ...limitsSection()],
+    oddelki: () => [...classesSection(), ...stanjaSection()],
+    profesorji: teachersSection,
+    podpis: signatureSection,
+    discord: discordSection,
+  }[sub]();
+  const menu = el('nav', { class: 'subnav' }, SUBPAGES.map(([id, label]) =>
+    el('a', { href: `#nastavitve/${id}`, class: id === sub ? 'active' : null }, label)));
+  root.replaceChildren(el('div', { class: 'settings' }, menu, el('div', { class: 'settings-body' }, ...content)));
 }

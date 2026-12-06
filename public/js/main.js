@@ -21,9 +21,10 @@ const pages = {
 const app = document.getElementById('app');
 
 async function route() {
-  const hash = location.hash.slice(1).split('?')[0];   // #minili?time=… (staging: simulated time, see api.js)
+  // #minili?time=… (staging: simulated time, see api.js); #nastavitve/discord = a page's sub-page (the page reads it)
+  const hash = location.hash.slice(1).split('?')[0].split('/')[0];
   const name = pages[hash] ? hash : 'termini';
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + name));
+  document.querySelectorAll('header nav a').forEach(a => a.classList.toggle('active', a.getAttribute('href') === '#' + name));
   // every navigation renders into a fresh container, so a slow page can't overwrite a newer one
   const root = el('div', {}, 'Nalagam…');
   app.replaceChildren(root);

@@ -354,3 +354,18 @@ html[data-theme="aurora"] .email-state.dirty { color: #fbbf24; }
 .hour-drawer[hidden] { display: none; }
 .hour-drawer h3 { margin: 0 2em 8px 0; }
 .drawer-close { float: right; font-size: 16px; }
+
+/* Nastavitve: side menu of sub-pages (#nastavitve/<id>); above the content on narrow screens */
+.settings { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 20px; align-items: start; }
+.subnav { position: sticky; top: 80px; display: flex; flex-direction: column; gap: 2px; padding-top: 16px; }
+.subnav a { margin: 0; padding: 4px 8px; border-left: 3px solid transparent; }
+.subnav a:hover { background: var(--th); }
+.subnav a.active { text-decoration: none; border-left-color: var(--link); background: var(--th); }
+html[data-theme="aurora"] .subnav a { border-left: 0; padding: 4px 12px; }
+.settings-body > h2:first-child { margin-top: 16px; }
+@media (max-width: 760px) {
+  .settings { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .subnav { position: static; flex-direction: row; flex-wrap: wrap; padding-top: 8px; }
+  .subnav a { border-left: 0; border-bottom: 3px solid transparent; }
+  .subnav a.active { border-bottom-color: var(--link); }
+}
