@@ -6,8 +6,14 @@ import { labelToIso } from '../vsync.js';
 
 // Sheet "Urnik": which class presents when
 route('GET', '/api/schedule', () =>
-  q(`SELECT code, day_id, period, room, teacher, status, n_presenters
+  q(`SELECT code, day_id, period, room, subject, teacher, stanje, comment, status, n_presenters
      FROM v_class WHERE day_id IS NOT NULL AND period IS NOT NULL ORDER BY sort_order`));
+
+// Urnik, clicked hour: the presenters of every scheduled presentation, with their own lesson at that hour
+route('GET', '/api/schedule-presenters', () =>
+  q(`SELECT class_code, name, student_class, subject_at_hour, profesor, jaka, opravicilo
+     FROM v_presenter WHERE name IS NOT NULL AND day_id IS NOT NULL AND period IS NOT NULL
+     ORDER BY class_code, position`));
 
 // Pregled "manjkam": every hour a student is willing to miss (pripravljen manjkati), with what they have then and the
 // presentations they already present at that hour. An empty hour of an imported timetable is free ('/').

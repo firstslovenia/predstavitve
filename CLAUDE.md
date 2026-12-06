@@ -103,7 +103,7 @@ dark theme with violet / cyan gradients and glows (kept per browser).
 | Termini | Profesorji(editstanje) | `class`, `slot_option`; Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
 | Minili termini | — | `GET /api/passed`, `GET /api/current`, `POST /api/classes/:code/done` |
 | Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
-| Urnik | Urnik | `GET /api/schedule` — hours with 2+ presentations are blue (⚠ N hkrati) |
+| Urnik | Urnik | `GET /api/schedule`, `GET /api/schedule-presenters` — hours with 2+ presentations are blue (⚠ N hkrati); clicking an hour opens a panel (✕ / Esc closes it) with each presentation's room, teacher, subject, stanje, comment and its presenters (oddelek, their lesson then, excused / Jaka; a name opens Urnik dijaka) |
 | Kdo lahko manjka | — | `GET /api/willing` — students per hour with "manjkam" (stronger colour = more); clicking an hour lists them (class, lesson, presentations they already have; a name opens their timetable on Dijaki) and the unconfirmed classes (`GET /api/unconfirmed-at`, see below) |
 | Urnik dijaka | UrnikDijaka | `GET /api/student-schedule` |
 | Opravičevanje | UrnikOpravičevanje | `GET /api/excuses` |

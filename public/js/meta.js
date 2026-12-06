@@ -71,14 +71,26 @@ export function statusClass(s) {
 export const countClass = n => (n >= 2 ? 'c-green' : n === 1 ? 'c-orange' : 'c-red');
 
 // Day × period grid; cellFn(dayId, period) → nodes. A cell with 2+ entries (several at the same hour) gets the clash colour.
-export function grid(cellFn) {
-  return el('table', { class: 'grid' },
+// With onPick(dayId, period, td) every cell can be clicked (or Enter / Space) and is marked .focus when picked.
+export function grid(cellFn, onPick) {
+  const pickable = td => {
+    if (!onPick) return td;
+    const pick = () => { td.closest('table').querySelectorAll('td.focus').forEach(x => x.classList.remove('focus')); td.classList.add('focus'); onPick(td); };
+    td.classList.add('pick-cell');
+    td.tabIndex = 0;
+    td.addEventListener('click', pick);
+    td.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    return td;
+  };
+  return el('table', { class: 'grid' + (onPick ? ' pick-grid' : '') },
     el('thead', {}, el('tr', {}, el('th', {}, 'Ura'), meta.days.map(d => el('th', {}, d.label)))),
     el('tbody', {}, periods().map(p => el('tr', {}, periodCell(p, 'th'), meta.days.map(d => {
       const items = [].concat(cellFn(d.id, p) || []);
-      return items.length > 1
+      const td = items.length > 1
         ? el('td', { class: 'clash', title: `${items.length} hkrati` }, el('small', { class: 'clash-label' }, `⚠ ${items.length} hkrati`), items)
         : el('td', {}, items);
+      td.dataset.cell = `${d.id}-${p}`;
+      return pickable(td);
     })))));
 }
 export const CLASH_LEGEND = ['clash', 'Več predstavitev ob isti uri'];
