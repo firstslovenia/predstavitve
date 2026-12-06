@@ -2,7 +2,8 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { BACKUP_DIR, SCHEMA_FILE, SEED_FILE, rel, sqlPath, stamp } from './config.js';
+import { BACKUP_DIR, SCHEMA_FILE, SEED_FILE, realNow, rel, sqlPath, stamp } from './config.js';
+import { fillDayDates } from './days.js';
 
 export const SCHEMA_SQL = readFileSync(SCHEMA_FILE, 'utf8');
 export const SCHEMA_VERSION = Number(SCHEMA_SQL.match(/PRAGMA user_version = (\d+)/)[1]);
@@ -55,6 +56,9 @@ const DATA_STEPS = {
       WHERE s.all_excused = 1 AND v.day_id IS NOT NULL AND v.period IS NOT NULL
       ON CONFLICT(student_name, day_id, period) DO UPDATE SET opravicilo = 1`);
   },
+  // v10: days have a date (taken from the label, "SREDA 2. 12."), the round's period (start_date / end_date) is the
+  //      first and last of them, and labels are generated from the dates
+  10: conn => fillDayDates(conn, realNow().slice(0, 10)),
 };
 
 const version = conn => conn.prepare('PRAGMA user_version').get().user_version;
@@ -106,7 +110,7 @@ export function openDatabase(file) {
     const conn = createEmpty(file);
     if (existsSync(SEED_FILE)) {
       conn.exec(readFileSync(SEED_FILE, 'utf8'));
-      stanjeColors(conn); stanjeDone(conn);
+      stanjeColors(conn); stanjeDone(conn); fillDayDates(conn, realNow().slice(0, 10));
       console.log(`Nova baza iz db/seed.sql: ${rel(file)}`);
     } else {
       const ins = conn.prepare('INSERT INTO stanje(label, sort_order, color, confirmed, done) VALUES (?, ?, ?, ?, ?)');

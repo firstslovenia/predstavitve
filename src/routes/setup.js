@@ -1,7 +1,8 @@
 // Nastavitve: rounds, database file, limits, period times, teachers, days, stanja, Discord — and the page metadata
 import { FileResponse, HttpError, bool, color, email, hhmm, int, required, route, updateSql } from '../http.js';
 import { SETTINGS, one, q, settings, teacherNames, tx } from '../store.js';
-import { createRound, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
+import { backupCurrent, createRound, currentDb, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
+import { dayRange, relabelDays, schoolDays, setSetting, validDate } from '../days.js';
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
 import { alertList, checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendAlertTest, sendDay, webhookUrl } from '../discord.js';
@@ -13,7 +14,8 @@ route('GET', '/api/meta', () => ({
   round: { id: currentRound().id, name: currentRound().name },
   rounds: listRounds(),
   settings: settings(),
-  days: q('SELECT id, label FROM day ORDER BY sort_order, id'),
+  days: q('SELECT id, label, date FROM day ORDER BY sort_order, id'),
+  day_range: dayRange(currentDb()),   // { start, end, multi_week }: Nastavitve → Dnevi
   teachers: teacherNames(),
   teacher_emails: Object.fromEntries(q('SELECT name, email FROM teacher WHERE email IS NOT NULL').map(r => [r.name, r.email])),
   students: q('SELECT name FROM student ORDER BY name').map(r => r.name),
@@ -116,12 +118,69 @@ route('POST', '/api/teachers/emails', (_, body) => {
 });
 route('DELETE', '/api/teachers/:name', ({ name }) => { q('DELETE FROM teacher WHERE name = $1', [name]); return { ok: true }; });
 
-// ---- presentation days (header of sheet Urnik) ----
-route('POST', '/api/days', (_, body) =>
-  one('INSERT INTO day(label, sort_order) VALUES ($1, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM day)) RETURNING *', [required('dan')(body.label)]));
-route('PATCH', '/api/days/:id', ({ id }, body) =>
-  one(...updateSql('day', body, { label: required('dan'), sort_order: int }, 'id = $1', [int(id)])));
-route('DELETE', '/api/days/:id', ({ id }) => { q('DELETE FROM day WHERE id = $1', [int(id)]); return { ok: true }; });
+// ---- presentation days (header of sheet Urnik): a date each, labels generated from the dates (src/days.js) ----
+const isoDate = label => v => {
+  const s = String(v ?? '').trim();
+  if (!validDate(s)) throw new HttpError(400, `${label}: izberi datum`);
+  return s;
+};
+const MAX_SPAN_DAYS = 120;
+const dayUse = id => one(`SELECT (SELECT count(*) FROM slot_option WHERE day_id = $1) AS options,
+  (SELECT count(*) FROM student_lesson WHERE day_id = $1) AS lessons`, [id]);
+const dayDesc = d => `${d.label} (${[d.options && `termini: ${d.options}`, d.lessons && `ure v urnikih dijakov: ${d.lessons}`].filter(Boolean).join(', ')})`;
+
+// The round's period: Monday–Friday days are added for dates the old period didn't cover (a day deleted inside the
+// period stays deleted), days outside it are removed. Removing days that hold slots or timetable hours needs
+// confirmed = true (else the answer is { confirm, message } and nothing changes) and saves the database to data/backups/ first.
+route('PUT', '/api/day-range', (_, body) => {
+  const start = isoDate('Začetek')(body.start), end = isoDate('Konec')(body.end);
+  if (end < start) throw new HttpError(400, 'Konec mora biti na ali po začetku');
+  if ((Date.parse(end) - Date.parse(start)) / 86400e3 > MAX_SPAN_DAYS) throw new HttpError(400, `Obdobje je lahko dolgo največ ${MAX_SPAN_DAYS} dni`);
+  const old = dayRange(currentDb());
+  const remove = q('SELECT id, label, date FROM day WHERE date IS NULL OR date < $1 OR date > $2 ORDER BY sort_order', [start, end])
+    .map(d => ({ ...d, ...dayUse(d.id) }));
+  const used = remove.filter(d => d.options || d.lessons);
+  if (used.length && !body.confirmed)   // nothing saved: the page asks and sends it again (200, so no console error)
+    return { confirm: true, message: `Ti dnevi so izven obdobja in imajo podatke, ki bodo izbrisani: ${used.map(dayDesc).join('; ')}.` };
+  const backup = used.length ? backupCurrent('pred-spremembo-dni') : null;
+  const have = new Set(q('SELECT date FROM day WHERE date IS NOT NULL').map(d => d.date));
+  const covered = d => old.start && old.end && d >= old.start && d <= old.end;
+  const add = schoolDays(start, end).filter(d => !have.has(d) && !covered(d));
+  return tx(() => {
+    for (const d of remove) q('DELETE FROM day WHERE id = $1', [d.id]);
+    for (const d of add) q('INSERT INTO day(label, date) VALUES ($1, $1)', [d]);
+    setSetting(currentDb(), 'start_date', start);
+    setSetting(currentDb(), 'end_date', end);
+    relabelDays(currentDb());
+    return { ...dayRange(currentDb()), added: add, removed: remove.map(d => d.label), backup };
+  });
+});
+
+const inRange = date => {
+  const { start, end } = dayRange(currentDb());
+  if (start && end && (date < start || date > end)) throw new HttpError(400, 'Dan mora biti znotraj obdobja predstavitev (najprej razširi obdobje)');
+  if (one('SELECT 1 AS x FROM day WHERE date = $1', [date])) throw new HttpError(400, 'Ta dan že obstaja');
+  return date;
+};
+// One day (e.g. one deleted earlier, or a Saturday); the date of a day can be changed, its slots and hours move with it
+route('POST', '/api/days', (_, body) => tx(() => {
+  const date = inRange(isoDate('Dan')(body.date));
+  const row = one('INSERT INTO day(label, date) VALUES ($1, $1) RETURNING id', [date]);
+  relabelDays(currentDb());
+  return one('SELECT id, label, date FROM day WHERE id = $1', [row.id]);
+}));
+route('PATCH', '/api/days/:id', ({ id }, body) => tx(() => {
+  const date = inRange(isoDate('Dan')(body.date));
+  if (!one('UPDATE day SET date = $2 WHERE id = $1 RETURNING id', [int(id), date])) throw new HttpError(404, 'Dan ne obstaja');
+  relabelDays(currentDb());
+  return one('SELECT id, label, date FROM day WHERE id = $1', [int(id)]);
+}));
+route('GET', '/api/days/:id/use', ({ id }) => dayUse(int(id)));
+route('DELETE', '/api/days/:id', ({ id }) => tx(() => {
+  q('DELETE FROM day WHERE id = $1', [int(id)]);
+  relabelDays(currentDb());
+  return { ok: true };
+}));
 
 // ---- stanja: label, colour, potrjeno, opravljeno ----
 route('POST', '/api/stanja', (_, body) =>

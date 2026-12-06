@@ -139,7 +139,7 @@ async function importStudent(name) {
   const st = one('SELECT * FROM student WHERE name = $1', [name]);
   if (!st) throw new HttpError(404, 'Dijak ne obstaja');
   if (!st.student_class) throw new HttpError(400, `Dijak ${name} nima vpisanega oddelka`);
-  const days = q('SELECT id, label FROM day');
+  const days = q('SELECT id, label, date FROM day');
   let result;
   try { result = await classLessons(st.student_class, days, teacherNames()); } catch (e) { throw new HttpError(502, e.message); }
   return tx(() => {

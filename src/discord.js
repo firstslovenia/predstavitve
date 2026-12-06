@@ -13,7 +13,6 @@ import { HttpError, hhmm } from './http.js';
 import { inRound, listRounds } from './rounds.js';
 import { one, q } from './store.js';
 import { checkDay } from './timetablecheck.js';
-import { labelToIso } from './vsync.js';
 
 export const DEFAULT_TIME = '07:00';
 const WINDOW_MIN = 180;            // a server (re)started up to 3 h after the time still sends that morning's message
@@ -62,9 +61,8 @@ export function saveDiscordConfig(body) {
   return discordConfig();
 }
 
-// The round's days with their dates
-export const daysWithDates = (today = localNow().slice(0, 10)) =>
-  q('SELECT id, label FROM day ORDER BY sort_order, id').map(d => ({ ...d, iso: labelToIso(d.label, today) }));
+// The round's days with their dates (iso = date, kept for the pages)
+export const daysWithDates = () => q('SELECT id, label, date FROM day ORDER BY sort_order, id').map(d => ({ ...d, iso: d.date }));
 
 // Presentations whose chosen slot is on the given day, with presenters
 export function presentationsOn(dayId) {
@@ -206,7 +204,7 @@ const fromMin = m => new Date(m * 60000).toISOString().slice(0, 16);
 export function alertList(now = localNow()) {
   const n = toMin(now), sent = new Map(q('SELECT key, sent_at FROM discord_alert').map(r => [r.key, r.sent_at]));
   const out = [];
-  for (const d of daysWithDates(now.slice(0, 10))) {
+  for (const d of daysWithDates()) {
     if (!d.iso) continue;
     for (const c of presentationsOn(d.id)) {
       if (!isAlert(c.comment) || !c.time?.start_time) continue;
@@ -269,7 +267,7 @@ async function dailyTick(roundId) {
   if (late < 0 || late > WINDOW_MIN || getSetting('discord_last_sent') === today) return;
   const url = webhookUrl();
   if (!url || Date.now() - (failedAt.get(roundId) || 0) < RETRY_MS) return;
-  const days = daysWithDates(today).filter(d => d.iso === today);
+  const days = daysWithDates().filter(d => d.iso === today);
   const list = days.flatMap(d => presentationsOn(d.id));
   if (!list.length) { setSetting('discord_last_sent', today); return; }   // nothing today: post nothing
   try {

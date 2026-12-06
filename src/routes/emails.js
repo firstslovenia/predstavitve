@@ -8,6 +8,7 @@ import { slug, stamp } from '../config.js';
 import { currentRound } from '../rounds.js';
 import { excuses, teacherSchedule } from './reports.js';
 import { htmlToText, sanitizeHtml } from '../sanitize.js';
+import { shortDate } from '../days.js';
 
 const INTRO = 'S septembrom so se ponovno začele priprave na tekmovanje FIRST Tech Challenge, sedaj pa bi radi v ekipo povabili nove člane.';
 const LENGTH = 'in bi trajale 10–15 min, skupaj z vprašanji in demonstracijo robota pa po dosedanjih izkušnjah okoli 20 min.';
@@ -66,12 +67,9 @@ function template(kind) {
     custom: !!row, default_subject: d.subject, default_body: d.body };
 }
 
-// {od} / {do}: the first and last day of the round (Nastavitve → Dnevi), "SREDA 2. 12." → "2. 12."
+// {od} / {do}: the first and last day of the round (Nastavitve → Dnevi) as "2. 12."
 function dateVars() {
-  const days = q('SELECT label FROM day ORDER BY sort_order, id').map(d => {
-    const m = d.label.match(/(\d{1,2})\.\s*(\d{1,2})\b/);
-    return m ? `${Number(m[1])}. ${Number(m[2])}.` : d.label;
-  });
+  const days = q('SELECT label, date FROM day ORDER BY sort_order, id').map(d => (d.date ? shortDate(d.date) : d.label));
   return { od: days[0] ?? '{od}', do: days.at(-1) ?? '{do}' };
 }
 

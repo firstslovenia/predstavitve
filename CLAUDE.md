@@ -35,6 +35,7 @@ src/http.js          route(), dispatch(), HttpError, input converters (text, int
 src/store.js         q() / one() / tx() on the current round's database, settings
 src/presenters.js    adding presenters, "manjkam" (willing students)
 src/vsync.js         v.sync.si timetables (easistent-tt API)
+src/days.js          presentation days: labels from dates (one week → "SREDA", more → "SREDA 2. 12."), period
 src/discord.js        daily Discord message with the day's presentations (webhook, scheduler)
 src/timetablecheck.js daily Discord message: the day's slots compared with v.sync.si (only reports)
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
@@ -42,18 +43,19 @@ src/sqlconsole.js    SQL konzola: read-only run in a worker thread, confirmed ch
 src/auth.js          user from the proxy's Basic auth (AUTH_USER_HEADER / Authorization), admins (ADMIN_USERS)
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
 src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails, sql
-db/schema.sql        tables + views (v_class_slot, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
+db/schema.sql        tables + views (v_class_slot, v_slot_option, v_student_lesson, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
 public/js/main.js    hash router, round switcher, theme
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
 public/js/pages/*.js one module per page
 ```
 
 ## Database changes
-- Change `db/schema.sql` and bump `PRAGMA user_version` (now 9).
+- Change `db/schema.sql` and bump `PRAGMA user_version` (now 10).
 - Version history (`DATA_STEPS`): 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice ·
   4 stanje colours · 5 stanje opravljeno, period times · 6 round_info; "vse ure opravičene" becomes excused presentation
   hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`) · 9 option comments (`slot_option.comment`),
-  sent '!' alerts (`discord_alert`).
+  sent '!' alerts (`discord_alert`) · 10 `day.date` (from the old label), period `setting.start_date` / `end_date`,
+  generated labels, date / time columns in the views.
 - Generic migration (`src/db.js`): old tables are renamed, the schema is recreated, matching columns are copied
   (each table is emptied first, so schema default rows don't clash). Data that must be transformed goes in
   `DATA_STEPS[newVersion]`, which runs when migrating from an older version. A backup goes to `data/backups/` first.
@@ -188,7 +190,7 @@ Every morning at **Čas pošiljanja** (Nastavitve → Discord, default 07:00 in 
 presentations to a Discord webhook: one embed per presentation (period and time, class, room, subject, teacher, stanje)
 with its presenters (oddelek, whether they are excused / probably can / the teacher doesn't know, the lesson they miss)
 and the status. A presentation whose stanje is not Potrjeno or Opravljeno is orange and marked **⚠️ NEPOTRJENO**.
-"Today" is the day in Dnevi predstavitev whose label's date is today; nothing is posted on a day without presentations.
+"Today" is the day in Dnevi predstavitev whose date is today; nothing is posted on a day without presentations.
 A server that starts up to 3 hours after the time still sends that morning's message; `setting.discord_last_sent` keeps
 it from being sent twice, and a failed send is retried every 10 minutes within that window.
 
@@ -244,6 +246,18 @@ screens): **Runde in baza** (`splosno`: rounds, database file), **Dnevi in ure**
 **Oddelki in stanja** (`oddelki`), **Profesorji** (`profesorji`: names, e-mails), **Email podpis** (`podpis`), **Discord**
 (`discord`, with the '!' alerts). Each sub-page loads only its own data; `SUBPAGES` in `public/js/pages/nastavitve.js`.
 
+- **Dnevi predstavitev** — **Začetek** / **Konec** of the round's presentations (`setting.start_date` / `end_date`,
+  `PUT /api/day-range` `{ start, end, confirmed }`, at most 120 days). Saving adds a day for every Monday–Friday the old
+  period didn't cover (a day deleted inside the period, e.g. a holiday, stays deleted) and deletes days outside it. Days
+  that hold slots or timetable hours are only deleted with `confirmed` (otherwise the answer is `{ confirm, message }`
+  and nothing changes; the page asks) and the database goes to `data/backups/…-pred-spremembo-dni-*.db` first.
+  Every day has a date (`day.date`); its label is generated (`src/days.js`, `relabelDays`): just the weekday (`SREDA`)
+  when the period lies within one week (Mon–Sun), weekday + date (`SREDA 2. 12.`) when it spans more; days are sorted by
+  date. A single day can be added (`POST /api/days` `{ date }`, inside the period), moved to another date with its slots
+  and hours (`PATCH /api/days/:id` `{ date }`) or deleted (`GET /api/days/:id/use` says what goes with it). Everything
+  that needs a day's date (v.sync.si, Discord, Minili termini, Trenutno poteka, `{od}` / `{do}`) reads `day.date`, never
+  the label. `GET /api/meta` gives `days: [{ id, label, date }]` and `day_range: { start, end, multi_week }`.
+
 - **Omejitve** — max periods per day (1–20), alternatives besides the primary option (0–10), presenters per class (1–20).
   A limit can't go below what is in use (the error says which class).
 - **Časi ur** — start / end of every period. Defaults are the school's bell times (1. ura 07:30–08:15 … 14. ura 18:50–19:35);
@@ -260,8 +274,8 @@ Every hour holds subject, teacher, **J** (Jaka: 1 = verjetno lahko, 0 = profesor
 **manjkam**, and shows that hour's presentations (▶ code = the student presents it, plain code = another presentation then).
 `PATCH /api/students/:name/hours/:day/:period` changes any of these.
 
-- **Import from v.sync.si** (one student or all): the class's lessons on our days replace the imported hours. Day labels
-  like `SREDA 2. 12.` become dates in the right school week; substitutions count, cancelled lessons are free. Teachers are
+- **Import from v.sync.si** (one student or all): the class's lessons on our days replace the imported hours. Each day's
+  date (`day.date`) is found in the right school week; substitutions count, cancelled lessons are free. Teachers are
   matched by first initial + surname; unknown ones are added under their short name (rename them in Nastavitve).
   After an import an empty hour is free (`/`).
 - **Razrednik** is detected automatically: the teacher who holds the class's razredna ura (RUR) on v.sync.si (most often
@@ -308,7 +322,7 @@ Termini (presenters off, students willing then put on); the stanje stays. With n
 
 ### Minili termini
 
-A presentation appears once its chosen slot has ended: the day label's date (year closest to today) plus the period's end
+A presentation appears once its chosen slot has ended: the day's date (`day.date`) plus the period's end
 time, in the server's local time (`TZ`, Europe/Ljubljana in Docker). **✓ Opravljeno** sets the first stanje marked
 Opravljeno. The nav shows how many still wait.
 
@@ -343,6 +357,12 @@ the same second gets `-2`, …) and the SQL runs on the round's own connection (
 `BEGIN` / `COMMIT`. The page shows "Baza spremenjena · N vrstic · kopija prej: …". BLOBs are shown as `[BLOB n B]`, integers
 beyond JS range as text. The side list (`GET /api/sql/schema`) shows tables and views with their columns; clicking a name
 inserts it. The last query is kept per browser (`pref.sql`).
+
+Searching by date and time: `day.date` is `YYYY-MM-DD`, and the views carry `date`, `start_time` / `end_time` (`HH:MM`,
+Časi ur) and `starts_at` / `ends_at` (`YYYY-MM-DDTHH:MM`, local time) — `v_class_slot` / `v_class` (chosen slot of every
+class), `v_presenter`, `v_slot_option` (every option, `chosen` = 1 for the chosen one) and `v_student_lesson` (students'
+timetables). Text comparison works, e.g. `SELECT code, starts_at FROM v_class WHERE date = '2026-12-03' ORDER BY starts_at`
+or `… WHERE starts_at BETWEEN '2026-12-02T08:00' AND '2026-12-02T12:00'`, `strftime('%w', date)` for the weekday.
 
 ### Differences from the spreadsheet
 

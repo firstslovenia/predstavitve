@@ -83,7 +83,7 @@ export function createRound(name, withStudents) {
       INSERT INTO stanje(label, sort_order, color, confirmed, done) SELECT label, sort_order, color, confirmed, done FROM src.stanje;
       INSERT INTO teacher(name, email) SELECT name, email FROM src.teacher;
       INSERT INTO email_template(kind, subject, body) SELECT kind, subject, body FROM src.email_template;
-      INSERT INTO day(id, label, sort_order) SELECT id, label, sort_order FROM src.day;
+      INSERT INTO day(id, label, sort_order, date) SELECT id, label, sort_order, date FROM src.day;
       INSERT INTO class(code, sort_order, stanje)
         SELECT code, sort_order, (SELECT label FROM stanje ORDER BY sort_order, label LIMIT 1) FROM src.class;`);
     if (withStudents) conn.exec('INSERT INTO student(name, student_class, razrednik) SELECT name, student_class, razrednik FROM src.student');

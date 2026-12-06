@@ -82,7 +82,7 @@ route('PUT', '/api/classes/:code/options/:n', ({ code, n }, body) => {
 route('POST', '/api/classes/:code/options/:n/fill', async ({ code, n }) => {
   const o = one('SELECT * FROM slot_option WHERE class_code = $1 AND option_no = $2', [code, int(n)]);
   if (!o || o.day_id === null || o.period === null) throw new HttpError(400, 'Najprej izberi dan in uro');
-  const day = q('SELECT id, label FROM day WHERE id = $1', [o.day_id]);
+  const day = q('SELECT id, label, date FROM day WHERE id = $1', [o.day_id]);
   let result;
   try { result = await classLessons(code, day, teacherNames()); } catch (e) { throw new HttpError(502, e.message); }
   if (result.unknownDays.length) throw new HttpError(400, `Dan "${day[0].label}" nima datuma, ki bi ga našel na v.sync.si`);
@@ -102,7 +102,7 @@ route('POST', '/api/classes/:code/options/:n/fill', async ({ code, n }) => {
 // (primarna, then alternative 1, 2 …). Filled options are never changed; a RUR already in an option is skipped.
 // The database is saved to data/backups/ first.
 route('POST', '/api/classes/import-rur', async () => {
-  const days = q('SELECT id, label, sort_order FROM day ORDER BY sort_order, id');
+  const days = q('SELECT id, label, date, sort_order FROM day ORDER BY sort_order, id');
   if (!days.length) throw new HttpError(400, 'Najprej dodaj dneve predstavitev v Nastavitvah');
   let r;
   try { r = await classHourSlots(days, teacherNames()); } catch (e) { throw new HttpError(502, e.message); }
@@ -164,7 +164,7 @@ function lessonAt(byPeriod, period) {
     groups: opts.length > 1 ? opts.length : 0, free: false, opts };
 }
 async function hourTimetable(dayId, period, codes) {
-  const day = one('SELECT id, label FROM day WHERE id = $1', [dayId]);
+  const day = one('SELECT id, label, date FROM day WHERE id = $1', [dayId]);
   if (!day) throw new HttpError(404, 'Dan ne obstaja');
   try {
     const tt = await dayTimetable(day, codes, teacherNames());

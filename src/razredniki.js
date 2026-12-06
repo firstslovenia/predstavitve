@@ -47,7 +47,7 @@ export async function detectRazredniki({ online = true } = {}) {
   let error = null;
   if (online) {
     try {
-      for (const r of await rurTeachers(q('SELECT id, label FROM day'), teacherNames())) {
+      for (const r of await rurTeachers(q('SELECT id, label, date FROM day'), teacherNames())) {
         found.set(classKey(r.className), { teacher: r.teacher, apiTeacher: r.apiTeacher, source: 'RUR na v.sync.si' });
       }
     } catch (e) { error = e.message; }

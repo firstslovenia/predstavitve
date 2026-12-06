@@ -405,15 +405,50 @@ export default async function pageNastavitve(root) {
       emailsImport(),
     ];
   };
-  const daysSection = () => [
-    el('h2', {}, 'Dnevi predstavitev'),
-    addForm('Nov dan', label => api('POST', '/api/days', { label })),
-    el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Dan'), el('th', {}, 'Vrstni red'), el('th'))),
-      el('tbody', {}, meta.days.map((d, i) => el('tr', {},
-        el('td', {}, input(d.label, async v => { await api('PATCH', `/api/days/${d.id}`, { label: v }); reload(); }, { class: 'wide' })),
-        el('td', {}, input(i, async v => { await api('PATCH', `/api/days/${d.id}`, { sort_order: v }); reload(); }, { class: 'num', type: 'number' })),
-        el('td', {}, delButton(`Izbrišem ${d.label}?`, `/api/days/${d.id}`, reload)))))),
-  ];
+  // Period of the presentations (start / end date): Monday–Friday days are generated from it. Labels are just the
+  // weekday within one week, weekday + date when the period spans more weeks.
+  const daysSection = () => {
+    const range = meta.day_range || {};
+    const start = el('input', { type: 'date', value: range.start || '' }), end = el('input', { type: 'date', value: range.end || '' });
+    const saveRange = async (confirmed = false) => {
+      const data = await api('PUT', '/api/day-range', { start: start.value, end: end.value, confirmed }, { quiet: true });
+      if (data.confirm) {
+        if (confirm(`${data.message}\n\nShranim obdobje? Baza se prej shrani v data/backups/.`)) return saveRange(true);
+        toast('Obdobje ni spremenjeno'); return;
+      }
+      toast([`Obdobje shranjeno`, data.added.length && `dodanih dni: ${data.added.length}`, data.removed.length && `odstranjenih: ${data.removed.join(', ')}`,
+        data.backup && `kopija prej: ${data.backup}`].filter(Boolean).join(' · '));
+      reload();
+    };
+    const fmt = iso => iso ? new Date(iso + 'T12:00').toLocaleDateString('sl-SI', { weekday: 'short', day: 'numeric', month: 'numeric', year: 'numeric' }) : '';
+    const newDay = el('input', { type: 'date', min: range.start || null, max: range.end || null });
+    const del = async d => {
+      const use = await get(`/api/days/${d.id}/use`);
+      const lost = [use.options && `termini: ${use.options}`, use.lessons && `ure v urnikih dijakov: ${use.lessons}`].filter(Boolean).join(', ');
+      if (!confirm(`Izbrišem ${d.label}?${lost ? `\nIzbrisano bo tudi vse tega dne (${lost}).` : ''}`)) return;
+      await api('DELETE', `/api/days/${d.id}`); reload();
+    };
+    return [
+      el('h2', {}, 'Dnevi predstavitev'),
+      el('p', {}, 'Izberi prvi in zadnji dan predstavitev: dnevi od ponedeljka do petka se ustvarijo sami. Če je obdobje znotraj enega tedna, ' +
+        'so dnevi samo z imenom (SREDA), če traja več tednov, imajo zraven še datum (SREDA 2. 12.). Dan brez predstavitev (praznik …) izbriši spodaj; ' +
+        'ostane izbrisan, dokler ga ne dodaš znova. Dnevi izven novega obdobja se izbrišejo z vsemi termini in urami dijakov tistega dne.'),
+      el('div', { class: 'controls' },
+        el('label', {}, 'Začetek', start), el('label', {}, 'Konec', end),
+        el('button', { onclick: () => saveRange() }, 'Shrani obdobje'),
+        range.start && el('small', { class: 'status' }, range.multi_week ? 'več tednov: dnevi z datumom' : 'en teden: dnevi brez datuma')),
+      el('table', {}, el('thead', {}, el('tr', {}, el('th', {}, 'Dan'), el('th', {}, 'Datum'), el('th'))),
+        el('tbody', {}, meta.days.map(d => el('tr', {},
+          el('td', {}, d.label),
+          el('td', {}, d.date
+            ? input(d.date, async v => { await api('PATCH', `/api/days/${d.id}`, { date: v }); reload(); },
+              { type: 'date', title: `${fmt(d.date)} — sprememba datuma prestavi tudi termine in ure dijakov tega dne`, min: range.start || null, max: range.end || null })
+            : el('small', { class: 'status' }, 'brez datuma')),
+          el('td', {}, el('button', { class: 'del', onclick: () => del(d) }, '✕')))))),
+      el('div', { class: 'controls' }, el('label', {}, 'Dodaj dan', newDay),
+        el('button', { onclick: async () => { await api('POST', '/api/days', { date: newDay.value }); reload(); } }, 'Dodaj')),
+    ];
+  };
   const stanjaSection = () => [
     el('h2', {}, 'Stanja'),
     addForm('Novo stanje', label => api('POST', '/api/stanja', { label })),
