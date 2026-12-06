@@ -27,6 +27,8 @@ ${INTRO} Na vas se obračam, ker bi nekateri člani ekipe med vašimi urami radi
 Predstavitve med vašimi urami:
 {tabela}
 
+Vljudno vas prosim, da mi termin potrdite z odgovorom na to sporočilo. Če potrditve ne prejmem, bodo dijaki na začetku ure vseeno stopili do vas in se z vami dogovorili.
+
 Lep pozdrav`,
   },
   razrednik: {
