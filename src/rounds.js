@@ -92,7 +92,7 @@ export function roundSummary(id) {
 // New round, copied from round opts.source (default: the current one). Always copied: limits, period times, stanja.
 // Optional (all default true): teachers (with e-mails), templates (e-mail templates), signature (e-mail signature), sender (Pošiljatelj), discord (webhook,
 // send time), classes (true = all, or a list of codes, new codes are added; their stanje starts at the first stanje, no slots or presenters),
-// students (name, oddelek, razrednik; no timetables; default false).
+// students (name, oddelek, razrednik, default flags per subject; no timetables; default false).
 // days: a list of dates (Monday–Friday in start…end, minus holidays) with start / end = the round's period; without
 // them the source's days are copied as they are. language: content language (default the source's).
 // Nothing in an existing round changes, so no backup is needed; a failed creation leaves no file behind.
@@ -140,6 +140,7 @@ export function createRound(name, opts = {}) {
       conn.exec(want('teachers')
         ? 'INSERT INTO student(name, student_class, razrednik) SELECT name, student_class, razrednik FROM src.student'
         : 'INSERT INTO student(name, student_class) SELECT name, student_class FROM src.student');
+      conn.exec('INSERT INTO student_default(student_name, subject, jaka, willing) SELECT student_name, subject, jaka, willing FROM src.student_default');
     }
     conn.exec('COMMIT');
     conn.exec('DETACH src');

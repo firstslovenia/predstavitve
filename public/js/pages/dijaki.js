@@ -9,10 +9,16 @@ import { LOCALE, T } from '../i18n.js';
 function importReport(results) {
   sessionStorage.setItem('dijaki.report', [].concat(results).map(r => r.error ? `✗ ${r.name}: ${r.error}` :
     T('✓ {name}: {lessons} ur v {days} dneh', { name: r.name, lessons: r.lessons, days: r.days }) + (r.ambiguous ? T(' — {ambiguous} ur čaka na izbiro skupine', { ambiguous: r.ambiguous }) : '') +
+    (r.defaults && (r.defaults.jaka || r.defaults.willing) ? defaultsMsg(r.defaults, ' — ') : '') +
     (r.razrednik ? T(' — razrednik: {razrednik}', { razrednik: r.razrednik }) : '') +
     (r.addedTeachers.length ? T(' — dodani profesorji: {0}', { 0: r.addedTeachers.join(', ') }) : '') +
     (r.unknownDays.length ? T(' — dnevi brez datuma: {0}', { 0: r.unknownDays.join(', ') }) : '')).join('\n'));
 }
+
+// What applying the default flags (Privzete ure) did
+const defaultsMsg = (d, sep = '') => sep + T('privzeto: J = 1 v {jaka} urah, manjkam v {willing} urah', { jaka: d.jaka, willing: d.willing }) +
+  (d.added?.length ? T(' — dodan na predstavitve: {0}', { 0: d.added.join(', ') }) : '') +
+  (d.full?.length ? T(' — polno (največ predavateljev): {0}', { 0: d.full.join(', ') }) : '');
 
 // What razrednik detection did
 function razrednikReport(r) {
@@ -40,8 +46,9 @@ function hourClass(h) {
 // The timetable of one student
 async function timetable(editor, student, students) {
   const name = student.name, base = `/api/students/${enc(name)}`;
-  const [hours, schedule, mine] = await Promise.all([get(`${base}/hours`), get('/api/schedule'),
-    get('/api/student-schedule?' + qs({ name, vsi: 'Da' }))]);
+  const [hours, schedule, mine, defaults] = await Promise.all([get(`${base}/hours`), get('/api/schedule'),
+    get('/api/student-schedule?' + qs({ name, vsi: 'Da' })), get(`${base}/defaults`)]);
+  const admin = !!meta.admin, adminOnly = admin ? '' : T(' (samo admini)');
   const render = () => timetable(editor, student, students);
   const patch = (h, body) => api('PATCH', `${base}/hours/${h.day_id}/${h.period}`, body);
   // after a change that shows elsewhere in the cell: re-render, cursor back in place
@@ -87,9 +94,9 @@ async function timetable(editor, student, students) {
       else if (r.added) toast(T('To uro ni nobene predstavitve'));
     };
     return el('div', { class: 'flags' },
-      el('label', { title: T('Jaka: 1 = verjetno lahko, 0 = profesor ni obveščen') }, 'J',
-        select([['', '–'], ['1', '1'], ['0', '0']], h.jaka, v => save({ jaka: v === '' ? null : Number(v) }), { class: 'flag' })),
-      el('label', { title: T('Opravičilo: ima opravičilo za to uro') }, checkbox(h.opravicilo === 1, v => save({ opravicilo: v ? 1 : null })), 'opr.'),
+      el('label', { title: T('Jaka: 1 = verjetno lahko, 0 = profesor ni obveščen') + adminOnly }, 'J',
+        select([['', '–'], ['1', '1'], ['0', '0']], h.jaka, v => save({ jaka: v === '' ? null : Number(v) }), { class: 'flag', disabled: !admin })),
+      el('label', { title: T('Opravičilo: ima opravičilo za to uro') + adminOnly }, checkbox(h.opravicilo === 1, v => save({ opravicilo: v ? 1 : null }), { disabled: !admin }), 'opr.'),
       el('label', { title: T('Pripravljen manjkati to uro — doda ga na vse predstavitve ob tej uri (odkljukaš = odstrani)') },
         checkbox(h.willing === 1, v => save({ willing: v ? 1 : 0 })), 'manjkam'));
   };
@@ -109,21 +116,55 @@ async function timetable(editor, student, students) {
     return td;
   };
 
+  // Privzete ure: per subject, every hour of the student with it gets J = 1 and / or manjkam (J only by admins)
+  const defaultsSection = () => {
+    const subjects = [...new Set(hours.map(h => h.subject).filter(Boolean))].sort((a, b) => a.localeCompare(b, LOCALE));
+    const listId = 'default-subjects';
+    const put = async body => {
+      const r = await api('PUT', `${base}/defaults`, body);
+      if (r.applied.jaka || r.applied.willing) toast(defaultsMsg(r.applied));
+      render();
+    };
+    const nSubj = el('input', { list: listId, placeholder: T('predmet'), style: 'width: 10em' });
+    const nJ = checkbox(false, () => {}, { disabled: !admin }), nW = checkbox(true, () => {});
+    return el('div', { class: 'defaults' },
+      el('h3', {}, T('Privzete ure')),
+      el('p', {}, el('small', {}, T('Za vsak predmet izbereš, ali imajo vse ure dijaka s tem predmetom J = 1 in / ali manjkam. Velja takoj (samo ure s praznim J oz. brez manjkam) in za nove ure ob uvozu ali kopiranju urnika; izklop ur ne spremeni. "/" = proste ure. J lahko nastavljajo samo admini, manjkam vsi.'))),
+      el('datalist', { id: listId }, subjects.map(v => el('option', { value: v }))),
+      el('table', {},
+        el('thead', {}, el('tr', {}, [T('Predmet'), 'J = 1', 'manjkam', ''].map(t => el('th', {}, t)))),
+        el('tbody', {},
+          defaults.map(d => el('tr', {},
+            el('td', {}, d.subject),
+            el('td', { title: adminOnly.trim() }, checkbox(d.jaka === 1, v => put({ subject: d.subject, jaka: v }), { disabled: !admin })),
+            el('td', {}, checkbox(d.willing === 1, v => put({ subject: d.subject, willing: v }))),
+            el('td', {}, el('button', { class: 'del', disabled: !admin && d.jaka === 1, title: !admin && d.jaka === 1 ? T('Samo za admine') : T('Odstrani'), onclick: async () => {
+              await api('DELETE', `${base}/defaults/${enc(d.subject)}`); render();
+            } }, '✕')))),
+          el('tr', {},
+            el('td', {}, nSubj), el('td', { title: adminOnly.trim() }, nJ), el('td', {}, nW),
+            el('td', {}, el('button', { onclick: () => { if (nSubj.value.trim()) put({ subject: nSubj.value, jaka: nJ.checked, willing: nW.checked }); } }, T('Dodaj')))))));
+  };
+
   const fromSel = select(['', ...students.map(s => s.name).filter(n => n !== name)], '', () => {});
   editor.replaceChildren(
     el('h2', {}, T('Urnik: {name}', { name })),
     el('p', {}, T('V vsako uro vpiši predmet in profesorja, ali pa urnik uvozi z v.sync.si. "/" = prosta ura (dijaku ni treba opravičila); pri uvoženem urniku prazna ura pomeni prosto. ') +
       T('Pri skupinah izbereš skupino za vsako uro posebej ("nič — prosto" = dijak ni v nobeni skupini; "— izberi skupino —" izbiro pobriše) ali vpišeš katerikoli predmet in profesorja — ročni vnos ostane tudi ob ponovnem uvozu. ') +
-      T('Pri vsaki uri nastaviš J (Jaka), opr. (opravičilo) in manjkam (pripravljen manjkati: doda ga na vse predstavitve ob tej uri).')),
+      T('Pri vsaki uri nastaviš J (Jaka), opr. (opravičilo) in manjkam (pripravljen manjkati: doda ga na vse predstavitve ob tej uri).') +
+      (admin ? '' : T(' J in opr. lahko spreminjajo samo admini.'))),
     el('div', { class: 'controls' },
-      el('button', { disabled: !student.n_presentations, title: student.n_presentations ? '' : T('Dijak še ne predstavlja nikjer'), onclick: async () => {
+      el('button', { disabled: !admin || !student.n_presentations, title: !admin ? T('Samo za admine') : student.n_presentations ? '' : T('Dijak še ne predstavlja nikjer'), onclick: async () => {
         toast(T('Opravičenih {0} ur predstavitev', { 0: (await api('POST', `${base}/excuse-presentations`)).hours })); render();
       } }, T('Opraviči ure predstavitev ({0})', { 0: student.n_presentations || 0 })),
       el('label', {}, T('Kopiraj urnik od dijaka'), fromSel),
       el('button', { onclick: async () => {
         if (!fromSel.value || !confirm(T('Zamenjam celoten urnik dijaka {name} z urnikom dijaka {value}?', { name, value: fromSel.value }))) return;
-        await api('POST', `${base}/copy-hours`, { from: fromSel.value }); render();
+        const r = await api('POST', `${base}/copy-hours`, { from: fromSel.value });
+        if (r.defaults?.jaka || r.defaults?.willing) toast(defaultsMsg(r.defaults));
+        render();
       } }, T('Kopiraj'))),
+    defaultsSection(),
     el('table', { class: 'grid timetable' },
       el('thead', {}, el('tr', {}, el('th', {}, T('Ura')), meta.days.map(d => el('th', {}, d.label)))),
       el('tbody', {}, periods().map(p => el('tr', {}, periodCell(p, 'th'), meta.days.map(d => hourCell(d.id, p)))))),

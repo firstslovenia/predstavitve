@@ -702,4 +702,13 @@ export default {
   'Dodaj k izbranim': 'Add to the selection',
   'Izberi samo te': 'Select only these',
   ', novi: {codes}': ', new: {codes}',
+  // Dijaki: J / opr. for admins, Privzete ure
+  'privzeto: J = 1 v {jaka} urah, manjkam v {willing} urah': 'defaults: J = 1 in {jaka} periods, can miss in {willing} periods',
+  ' — dodan na predstavitve: {0}': ' — added to presentations: {0}',
+  ' — polno (največ predavateljev): {0}': ' — full (max presenters): {0}',
+  ' (samo admini)': ' (admins only)',
+  'Privzete ure': 'Default periods',
+  'Za vsak predmet izbereš, ali imajo vse ure dijaka s tem predmetom J = 1 in / ali manjkam. Velja takoj (samo ure s praznim J oz. brez manjkam) in za nove ure ob uvozu ali kopiranju urnika; izklop ur ne spremeni. "/" = proste ure. J lahko nastavljajo samo admini, manjkam vsi.': 'For each subject choose whether all of the student\'s periods with it get J = 1 and / or can miss. It applies right away (only to periods with an empty J / without can miss) and to new periods on a timetable import or copy; turning it off leaves the periods as they are. "/" = free periods. Only admins can set J, anyone can set can miss.',
+  'Samo za admine': 'Admins only',
+  ' J in opr. lahko spreminjajo samo admini.': ' Only admins can change J and exc.',
 };
