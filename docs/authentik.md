@@ -100,6 +100,10 @@ networks:
 Under **Environment variables** add `PG_PASS` and `AUTHENTIK_SECRET_KEY` (from step 2) → **Deploy the stack**.
 The first start takes a minute or two (database migrations).
 
+Keep `postgres:16-alpine`: PostgreSQL 18+ images keep their data in `/var/lib/postgresql` (not `…/data`) and refuse to
+start on a volume made by 16 ("there appears to be PostgreSQL data in /var/lib/postgresql/data"). Moving to a newer
+PostgreSQL needs a dump / restore (see Authentik's upgrade notes), not just a new tag.
+
 (The official file also mounts `/var/run/docker.sock` into the worker; that is only for outposts Authentik deploys
 itself. We use the embedded outpost, so it is left out.)
 
