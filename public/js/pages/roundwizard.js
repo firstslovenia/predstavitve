@@ -7,14 +7,14 @@ import { loadMeta, meta } from '../meta.js';
 import { LANGS, LOCALE, P, T } from '../i18n.js';
 
 const STEPS = [T('Osnovno'), T('Dnevi'), T('Kaj prenesem'), T('Pregled')];
-const MAX_SPAN_DAYS = 120;
+const maxDays = () => meta.day_range?.max_days ?? 120;   // longest period (server: MAX_SPAN_DAYS in src/days.js)
 let wiz = null;   // { step, name, source, summary, language, start, end, off: Set, teachers, templates, signature, sender, discord, students, classes: Set, created }
 
 const utc = iso => new Date(iso + 'T12:00:00Z');
 const addDays = (iso, n) => new Date(utc(iso).getTime() + n * 86400e3).toISOString().slice(0, 10);
 const weekdays = (start, end) => {
   const out = [];
-  if (!start || !end || end < start || (utc(end) - utc(start)) / 86400e3 > MAX_SPAN_DAYS) return out;
+  if (!start || !end || end < start || (utc(end) - utc(start)) / 86400e3 > maxDays()) return out;
   for (let d = start; d <= end; d = addDays(d, 1)) if (utc(d).getUTCDay() % 6 !== 0) out.push(d);
   return out;
 };
@@ -42,7 +42,7 @@ function problem(n) {
   if (n === 1) {
     if (!wiz.start || !wiz.end) return T('Izberi začetek in konec');
     if (wiz.end < wiz.start) return T('Konec mora biti na ali po začetku');
-    if ((utc(wiz.end) - utc(wiz.start)) / 86400e3 > MAX_SPAN_DAYS) return T('Obdobje je lahko dolgo največ {n} dni', { n: MAX_SPAN_DAYS });
+    if ((utc(wiz.end) - utc(wiz.start)) / 86400e3 > maxDays()) return T('Obdobje je lahko dolgo največ {n} dni', { n: maxDays() });
     if (!chosenDays().length) return T('Izberi vsaj en dan');
   }
   return null;

@@ -33,12 +33,16 @@ server.js            static files from public/, /api/… run inside the request'
 src/config.js        paths (DB_PATH, data/, backups/), time helpers
 src/db.js            schema loading, migrate() (the runner), new / open database, import checks, round_info
 src/migrations.js    MIGRATIONS: one entry per schema version (name, data step, copyWhere), default stanja
-src/rounds.js        one SQLite file per round, AsyncLocalStorage: inRound / currentDb; createRound (wizard), roundSummary
+src/rounds.js        the round model: one SQLite file per round, AsyncLocalStorage: inRound / currentDb; createRound (wizard),
+                     roundSummary, rename / delete, export / import, backups / restore
+src/settings.js      getSetting / setSetting(conn, key) for table `setting` (all keys listed there), and what a new round
+                     copies (NEVER_COPIED, OPTIONAL_SETTINGS); store.js has setting() / putSetting() for the current round
 src/http.js          route(), dispatch(), HttpError, input converters (text, int, bool, hhmm, color, …)
-src/store.js         q() / one() / tx() on the current round's database, settings
+src/store.js         q() / one() / tx() on the current round's database, setting() / putSetting(), Omejitve (SETTINGS)
 src/presenters.js    adding presenters, "manjkam" (willing students)
 src/vsync.js         v.sync.si timetables (easistent-tt API)
-src/days.js          presentation days: labels from dates (one week → "SREDA", more → "SREDA 2. 12."), period
+src/days.js          presentation days: labels from dates (one week → "SREDA", more → "SREDA 2. 12."), period (setPeriod,
+                     periodProblem, MAX_SPAN_DAYS, insertDays)
 src/discord.js        daily Discord message with the day's presentations (webhook, scheduler)
 src/timetablecheck.js daily Discord message: the day's slots compared with v.sync.si (only reports)
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
@@ -47,7 +51,8 @@ src/sqlconsole.js    SQL konzola: read-only run in a worker thread, confirmed ch
 src/auth.js          user from the proxy's Basic auth (AUTH_USER_HEADER / Authorization), admins (ADMIN_USERS)
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
 src/planner.js       Predlagaj razpored (Termini): picks slots + presenters from the students' J / manjkam (preview, apply)
-src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails, sql
+src/routes/*.js      setup (meta, Nastavitve), rounds (rounds, content language, database file, backups), classes, students,
+                     reports, checklist, emails, sql
 db/schema.sql        tables + views (v_class_slot, v_slot_option, v_student_lesson, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
 public/js/main.js    hash router, round switcher, theme, language switcher
 public/js/i18n.js    page texts: T() / P(), LOCALE; English in public/js/i18n-en.js
@@ -288,7 +293,8 @@ every request sends it as `X-Round`; without it the server uses the newest round
   3 what to copy (`GET /api/rounds/:id/summary` gives the counts and class codes) · 4 review → `POST /api/rounds`
   `{ name, source, language, start, end, days, teachers, templates, signature, sender, discord, classes: true | [codes], students }`, then
   the new round opens with links to the next steps (Dijaki import, RUR import, Dnevi in ure, Profesorji).
-  Always copied: settings (limits, language, …), period times, stanja; `discord_last_sent` never. Step 3 also has a class generator (letter + number + letter, as in Nastavitve → Oddelki):
+  Always copied: settings (limits, language, …), period times, stanja; `discord_last_sent` never (`NEVER_COPIED` /
+  `OPTIONAL_SETTINGS` in `src/settings.js`: a new setting key is copied unless it is listed there). Step 3 also has a class generator (letter + number + letter, as in Nastavitve → Oddelki):
   new codes are added after the copied ones. Optional: teachers with
   e-mails, e-mail templates, e-mail signature, sender (each on its own; signature / sender shown only when the source has one), Discord webhook + time, classes (start at the first stanje, no slots or
   presenters), students (name, oddelek, razrednik, no timetables; without teachers the razrednik is left empty).

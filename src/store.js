@@ -1,6 +1,7 @@
 // Queries on the current round's database, and the round's settings (Nastavitve → Omejitve)
 import { currentDb } from './rounds.js';
 import { contentLangOf, withLang } from './i18n.js';
+import { getSetting, setSetting } from './settings.js';
 
 // q(sql, params) → rows. Queries use $1, $2 … placeholders (SQLite's ?1, ?2 …); booleans are stored as 1 / 0.
 const toSqlite = v => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
@@ -21,6 +22,11 @@ export function tx(fn) {
 export const contentLang = () => contentLangOf(currentDb());
 export const inContentLang = fn => withLang(contentLang(), fn);
 
+// One setting of the current round (src/settings.js): text or null; putSetting(key, null | '') deletes it
+export const setting = key => getSetting(currentDb(), key);
+export const putSetting = (key, value) => setSetting(currentDb(), key, value);
+
+// Omejitve (numbers, Nastavitve → Dnevi in ure)
 export const SETTINGS = {
   max_periods:      { label: 'Največ ur na dan', min: 1, max: 20 },
   max_alternatives: { label: 'Največ alternativ', min: 0, max: 10 },

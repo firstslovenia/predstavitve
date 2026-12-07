@@ -11,7 +11,7 @@
 import { STAGING, localNow, realNow } from './config.js';
 import { HttpError, hhmm } from './http.js';
 import { inRound, listRounds } from './rounds.js';
-import { inContentLang, one, q } from './store.js';
+import { inContentLang, putSetting, q, setting } from './store.js';
 import { P, T } from './i18n.js';
 import { checkDay } from './timetablecheck.js';
 
@@ -20,16 +20,11 @@ const WINDOW_MIN = 180;            // a server (re)started up to 3 h after the t
 const RETRY_MS = 10 * 60 * 1000;   // after a failed send, try again in 10 minutes
 const WEBHOOK_RE = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api(?:\/v\d+)?\/webhooks\/(\d+)\/([\w-]+)$/;
 
-const getSetting = key => one('SELECT value FROM setting WHERE key = $1', [key])?.value ?? null;
-function setSetting(key, value) {
-  if (value === null || value === '') q('DELETE FROM setting WHERE key = $1', [key]);
-  else q('INSERT INTO setting(key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
-}
 
 const envUrl = () => (process.env.DISCORD_WEBHOOK_URL || '').trim() || null;
 // Staging: only the environment's webhook (its own test channel), never the one stored in an imported database
-export const webhookUrl = () => STAGING ? envUrl() : getSetting('discord_webhook') || envUrl();
-export const sendTime = () => getSetting('discord_time') || DEFAULT_TIME;
+export const webhookUrl = () => STAGING ? envUrl() : setting('discord_webhook') || envUrl();
+export const sendTime = () => setting('discord_time') || DEFAULT_TIME;
 
 export function checkWebhook(v) {
   const s = String(v ?? '').trim();
@@ -79,7 +74,7 @@ export async function webhookInfo(url = webhookUrl()) {
 
 // What Nastavitve shows
 export function discordConfig() {
-  const own = getSetting('discord_webhook'), env = envUrl(), url = webhookUrl();
+  const own = setting('discord_webhook'), env = envUrl(), url = webhookUrl();
   return {
     hint: hint(url),
     source: !url ? null : STAGING || !own ? 'env' : 'nastavitve',
@@ -87,17 +82,17 @@ export function discordConfig() {
     staging: STAGING,
     ignored: STAGING && !!own,   // staging: a webhook from an imported database, never used
     time: sendTime(),
-    last_sent: getSetting('discord_last_sent'),
+    last_sent: setting('discord_last_sent'),
   };
 }
 export function saveDiscordConfig(body) {
   if ('url' in body) {
     const url = checkWebhook(body.url);
     if (url && STAGING) throw new HttpError(400, T('Na stagingu se webhook nastavi samo s spremenljivko DISCORD_WEBHOOK_URL (Portainer → stack)'));
-    setSetting('discord_webhook', url);
+    putSetting('discord_webhook', url);
     infoCache.clear();
   }
-  if ('time' in body) setSetting('discord_time', hhmm('Čas pošiljanja')(body.time));
+  if ('time' in body) putSetting('discord_time', hhmm('Čas pošiljanja')(body.time));
   return discordConfig();
 }
 
@@ -305,15 +300,15 @@ async function tick(roundId) {
 }
 async function dailyTick(roundId) {
   const now = realNow(), today = now.slice(0, 10), late = minutes(now.slice(11)) - minutes(sendTime());
-  if (late < 0 || late > WINDOW_MIN || getSetting('discord_last_sent') === today) return;
+  if (late < 0 || late > WINDOW_MIN || setting('discord_last_sent') === today) return;
   const url = webhookUrl();
   if (!url || Date.now() - (failedAt.get(roundId) || 0) < RETRY_MS) return;
   const days = daysWithDates().filter(d => d.iso === today);
   const list = days.flatMap(d => presentationsOn(d.id));
-  if (!list.length) { setSetting('discord_last_sent', today); return; }   // nothing today: post nothing
+  if (!list.length) { putSetting('discord_last_sent', today); return; }   // nothing today: post nothing
   try {
     for (const d of days) if (presentationsOn(d.id).length) await sendDay(d, { url });
-    setSetting('discord_last_sent', today);
+    putSetting('discord_last_sent', today);
     failedAt.delete(roundId);
     console.log(`Discord: poslane predstavitve za ${today} (runda ${roundId})`);
   } catch (e) {

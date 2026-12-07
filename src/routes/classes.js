@@ -1,6 +1,6 @@
 // Classes (sheet "Profesorji(editstanje)"): slots, chosen option, stanje — and their presenters (sheet "Predstavitve(editdijaki)")
 import { HttpError, int, required, route, text, updateSql } from '../http.js';
-import { addMissingTeachers, one, q, SETTINGS, settings, teacherNames, tx } from '../store.js';
+import { addMissingTeachers, one, putSetting, q, SETTINGS, settings, teacherNames, tx } from '../store.js';
 import { addPresenter, addWilling, moveClassSlot } from '../presenters.js';
 import { backupCurrent } from '../rounds.js';
 import { applyPlan, makePlan } from '../planner.js';
@@ -190,7 +190,7 @@ route('POST', '/api/classes/import-rur', async (_, body) => {
     if (raised) { res = plan(raised); maxAlt = raised; }
     const out = { ...res, need: res.need, max_alternatives: maxAlt, raised, addedTeachers: [], willing: [] };
     if (preview) return out;
-    if (raised) q("INSERT INTO setting(key, value) VALUES ('max_alternatives', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [String(raised)]);
+    if (raised) putSetting('max_alternatives', raised);
     for (const a of res.added) {
       const t = { teacher: a.teacher, apiTeacher: a.apiTeacher };
       out.addedTeachers.push(...addMissingTeachers([t]));

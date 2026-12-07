@@ -2,7 +2,8 @@
 // just the weekday ("SREDA") when the round's period (setting start_date / end_date) lies within one week, the weekday and
 // the date ("SREDA 2. 12.") when it spans more than one week. Functions take a connection, so migrations can use them too.
 // The labels follow the round's content language (setting.language): English "WEDNESDAY" / "WEDNESDAY 2 Dec".
-import { contentLangOf } from './i18n.js';
+import { T, contentLangOf } from './i18n.js';
+import { getSetting, setSetting } from './settings.js';
 
 const WEEKDAYS = {
   sl: ['NEDELJA', 'PONEDELJEK', 'TOREK', 'SREDA', 'ČETRTEK', 'PETEK', 'SOBOTA'],
@@ -11,6 +12,7 @@ const WEEKDAYS = {
 const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 export const ISO_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const DAY_MS = 86400e3;
+export const MAX_SPAN_DAYS = 120;   // longest period of a round (Začetek … Konec)
 
 const utc = iso => new Date(iso + 'T12:00:00Z');
 const isoOf = d => d.toISOString().slice(0, 10);
@@ -43,11 +45,6 @@ export function labelToIso(label, refIso) {
   return isoOf(best);
 }
 
-const getSetting = (conn, key) => conn.prepare('SELECT value FROM setting WHERE key = ?').get(key)?.value || null;
-export const setSetting = (conn, key, value) => (value === null
-  ? conn.prepare('DELETE FROM setting WHERE key = ?').run(key)
-  : conn.prepare('INSERT INTO setting(key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').run(key, value));
-
 // The round's period: { start, end, multi_week } (start / end null when not set; then the days' own dates count)
 export function dayRange(conn) {
   const start = getSetting(conn, 'start_date'), end = getSetting(conn, 'end_date');
@@ -55,6 +52,25 @@ export function dayRange(conn) {
   if (start && end) multi = mondayOf(start) !== mondayOf(end);
   else multi = new Set(conn.prepare('SELECT date FROM day WHERE date IS NOT NULL').all().map(d => mondayOf(d.date))).size > 1;
   return { start, end, multi_week: multi };
+}
+
+// Why start…end can't be a round's period (a message for the user), or null when it can
+export function periodProblem(start, end) {
+  if (end < start) return T('Konec mora biti na ali po začetku');
+  if ((utc(end) - utc(start)) / DAY_MS > MAX_SPAN_DAYS) return T('Obdobje je lahko dolgo največ {n} dni', { n: MAX_SPAN_DAYS });
+  return null;
+}
+
+// Set the round's period (setting start_date / end_date; null clears it)
+export function setPeriod(conn, start, end) {
+  setSetting(conn, 'start_date', start);
+  setSetting(conn, 'end_date', end);
+}
+
+// Add a day for each date (label = the date until relabelDays)
+export function insertDays(conn, dates) {
+  const ins = conn.prepare('INSERT INTO day(label, date) VALUES (?, ?)');
+  for (const d of dates) ins.run(d, d);
 }
 
 // Labels and order of all days from their dates (days without a date — very old data — keep their label, after the rest)
@@ -83,8 +99,7 @@ export function fillDayDates(conn, refIso) {
   }
   if (!getSetting(conn, 'start_date') && taken.size) {
     const dates = [...taken].sort();
-    setSetting(conn, 'start_date', dates[0]);
-    setSetting(conn, 'end_date', dates.at(-1));
+    setPeriod(conn, dates[0], dates.at(-1));
   }
   relabelDays(conn);
 }

@@ -1,6 +1,7 @@
 // HTTP plumbing: routes, request bodies, input validation, errors
 import { currentUser } from './auth.js';
-import { T } from './i18n.js';
+import { LANGS, T } from './i18n.js';
+import { periodProblem, validDate } from './days.js';
 
 export class HttpError extends Error {
   constructor(status, message, extra = {}) { super(message); this.status = status; Object.assign(this, extra); }
@@ -75,6 +76,19 @@ export const bool = v => v === true || v === 1 || v === '1' || v === 'true';
 export const flag01 = v => { const s = text(v); if (s === null) return null; if (s === '0' || s === '1') return Number(s); throw new HttpError(400, T('Vrednost mora biti 0, 1 ali prazno')); };
 export const hhmm = label => v => { const s = text(v); if (s && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) throw new HttpError(400, T('{label}: vpiši čas kot HH:MM', { label: T(label) })); return s; };
 export const email = v => { const s = text(v); if (s && !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(s)) throw new HttpError(400, T('Neveljaven email: {s}', { s })); return s; };
+export const isoDate = label => v => {   // "YYYY-MM-DD"
+  const s = String(v ?? '').trim();
+  if (!validDate(s)) throw new HttpError(400, T('{label}: izberi datum', { label: T(label) }));
+  return s;
+};
+export const language = v => { if (!LANGS.includes(v)) throw new HttpError(400, T('Neznan jezik: {language}', { language: v })); return v; };
+// A round's period from body.start / body.end: { start, end } (end on or after start, at most MAX_SPAN_DAYS)
+export function period(body) {
+  const start = isoDate('Začetek')(body.start), end = isoDate('Konec')(body.end);
+  const problem = periodProblem(start, end);
+  if (problem) throw new HttpError(400, problem);
+  return { start, end };
+}
 export const color = v => { const c = text(v); if (c && !/^#[0-9a-f]{6}$/i.test(c)) throw new HttpError(400, T('Barva mora biti #rrggbb')); return c; };
 
 // "UPDATE t SET a = $2, b = $3 WHERE <where> RETURNING *" from the fields of body that are in `fields` ({ name: converter })

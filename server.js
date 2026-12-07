@@ -9,6 +9,7 @@ import { withLang } from './src/i18n.js';
 import { closeRounds, inRound, openRounds } from './src/rounds.js';
 import { startDiscordScheduler } from './src/discord.js';
 import './src/routes/setup.js';
+import './src/routes/rounds.js';
 import './src/routes/classes.js';
 import './src/routes/students.js';
 import './src/routes/reports.js';

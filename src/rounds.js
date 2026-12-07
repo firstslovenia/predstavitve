@@ -1,14 +1,19 @@
-// Rounds of presentations (runde). Every round is its own database file in DATA_DIR (the first is DB_PATH,
-// new ones runda-N.db); rounds.json lists them. A request works on one round, chosen by the X-Round header.
+// Rounds of presentations (runde): the one module that knows about them. Every round is its own database file in
+// DATA_DIR (the first is DB_PATH, new ones runda-N.db); rounds.json lists them as { id, name, file, created_at, uid } and
+// round_info inside each file repeats uid / name, so a file imported into the wrong round is noticed.
+// A request works on one round, chosen by the X-Round header (inRound / currentRound / currentDb).
+// Here: list, create (new round wizard, copy from a source round), rename, delete; the current round's file (export,
+// import, backups, restore). HTTP routes: src/routes/rounds.js. Settings and what a new round copies: src/settings.js.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { BACKUP_DIR, DATA_DIR, DB_PATH, ROUNDS_FILE, rel, slug, sqlPath, stamp } from './config.js';
 import { createEmpty, openDatabase, prepareImport, setRoundInfo } from './db.js';
-import { dayRange, relabelDays, setSetting } from './days.js';
+import { dayRange, insertDays, relabelDays, setPeriod } from './days.js';
 import { HttpError } from './http.js';
 import { T, contentLangOf } from './i18n.js';
+import { NEVER_COPIED, OPTIONAL_SETTINGS, getSetting, setSetting } from './settings.js';
 
 let rounds = [];            // [{ id, name, file, created_at, uid }]
 const conns = new Map();    // round id → open connection
@@ -71,7 +76,7 @@ function find(id) {
 export function roundSummary(id) {
   const r = find(id), conn = conns.get(r.id);
   const n = sql => conn.prepare(sql).get().n;
-  const setting = key => conn.prepare('SELECT value FROM setting WHERE key = ?').get(key)?.value || null;
+  const setting = key => getSetting(conn, key);
   return {
     id: r.id, name: r.name,
     language: contentLangOf(conn),
@@ -89,9 +94,10 @@ export function roundSummary(id) {
   };
 }
 
-// New round, copied from round opts.source (default: the current one). Always copied: limits, period times, stanja.
-// Optional (all default true): teachers (with e-mails), templates (e-mail templates), signature (e-mail signature), sender (Pošiljatelj), discord (webhook,
-// send time), classes (true = all, or a list of codes, new codes are added; their stanje starts at the first stanje, no slots or presenters),
+// New round, copied from round opts.source (default: the current one). Always copied: settings (limits, language, …,
+// see src/settings.js), period times, stanja. Optional (all default true): teachers (with e-mails), templates (e-mail
+// templates), and the setting groups of OPTIONAL_SETTINGS: signature (e-mail signature), sender (Pošiljatelj), discord (webhook,
+// send time); classes (true = all, or a list of codes, new codes are added; their stanje starts at the first stanje, no slots or presenters),
 // students (name, oddelek, razrednik, default flags per subject; no timetables; default false).
 // days: a list of dates (Monday–Friday in start…end, minus holidays) with start / end = the round's period; without
 // them the source's days are copied as they are. language: content language (default the source's).
@@ -109,20 +115,17 @@ export function createRound(name, opts = {}) {
     conn.exec(`ATTACH ${sqlPath(fileOf(src))} AS src`);
     conn.exec('BEGIN');
     conn.exec(`
-      DELETE FROM setting;     INSERT INTO setting(key, value) SELECT key, value FROM src.setting WHERE key <> 'discord_last_sent';
+      DELETE FROM setting;     INSERT INTO setting(key, value) SELECT key, value FROM src.setting;
       DELETE FROM period_time; INSERT INTO period_time(period, start_time, end_time) SELECT period, start_time, end_time FROM src.period_time;
       INSERT INTO stanje(label, sort_order, color, confirmed, done) SELECT label, sort_order, color, confirmed, done FROM src.stanje;`);
+    const skip = [...NEVER_COPIED, ...Object.entries(OPTIONAL_SETTINGS).flatMap(([group, keys]) => (want(group) ? [] : keys))];
+    for (const key of skip) setSetting(conn, key, null);
     if (want('teachers')) conn.exec('INSERT INTO teacher(name, email) SELECT name, email FROM src.teacher');
     if (want('templates')) conn.exec('INSERT INTO email_template(kind, subject, body) SELECT kind, subject, body FROM src.email_template');
-    if (!want('signature')) conn.exec("DELETE FROM setting WHERE key = 'email_signature'");
-    if (!want('sender')) conn.exec("DELETE FROM setting WHERE key = 'email_from'");
-    if (!want('discord')) conn.exec("DELETE FROM setting WHERE key IN ('discord_webhook', 'discord_time')");
     if (opts.language) setSetting(conn, 'language', opts.language);
     if (opts.days) {
-      conn.exec("DELETE FROM setting WHERE key IN ('start_date', 'end_date')");
-      const ins = conn.prepare('INSERT INTO day(label, date) VALUES (?, ?)');
-      for (const d of [...new Set(opts.days)].sort()) ins.run(d, d);
-      if (opts.start) { setSetting(conn, 'start_date', opts.start); setSetting(conn, 'end_date', opts.end); }
+      insertDays(conn, [...new Set(opts.days)].sort());
+      setPeriod(conn, opts.start || null, opts.end || null);
     } else conn.exec('INSERT INTO day(id, label, sort_order, date) SELECT id, label, sort_order, date FROM src.day');
     relabelDays(conn);
     if (opts.classes !== false) {

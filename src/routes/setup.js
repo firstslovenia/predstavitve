@@ -1,15 +1,15 @@
-// Nastavitve: rounds, database file, limits, period times, teachers, days, stanja, Discord — and the page metadata
-import { FileResponse, HttpError, bool, color, email, hhmm, int, required, route, updateSql } from '../http.js';
-import { SETTINGS, contentLang, inContentLang, one, q, settings, teacherNames, tx } from '../store.js';
-import { LANGS, T } from '../i18n.js';
-import { backupCurrent, backupFile, createRound, roundSummary, currentDb, currentRound, deleteRound, exportCurrent, importCurrent, listBackups, listRounds, renameRound, restoreBackup } from '../rounds.js';
-import { dayRange, relabelDays, schoolDays, setSetting, shortDate, validDate } from '../days.js';
+// Nastavitve: limits, period times, teachers, days, stanja, Discord — and the page metadata. Rounds, the content
+// language, the database file and backups (Nastavitve → Runde in baza) are in src/routes/rounds.js.
+import { HttpError, bool, color, email, hhmm, int, isoDate, period, required, route, updateSql } from '../http.js';
+import { SETTINGS, contentLang, inContentLang, one, putSetting, q, settings, teacherNames, tx } from '../store.js';
+import { T } from '../i18n.js';
+import { backupCurrent, currentDb, currentRound, listRounds } from '../rounds.js';
+import { MAX_SPAN_DAYS, dayRange, relabelDays, schoolDays, setPeriod, shortDate } from '../days.js';
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
 import { alertList, checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendAlertTest, sendDay, webhookInfo, webhookUrl } from '../discord.js';
 import { COMMIT, STAGING, localNow, simNow } from '../config.js';
 import { currentUser } from '../auth.js';
-import { readFileSync } from 'node:fs';
 
 // Everything the pages need for their dropdowns and headers
 route('GET', '/api/meta', () => ({
@@ -18,7 +18,7 @@ route('GET', '/api/meta', () => ({
   settings: settings(),
   language: contentLang(),   // the round's content language (Discord, day labels, default e-mails): sl / en
   days: q('SELECT id, label, date FROM day ORDER BY sort_order, id'),
-  day_range: dayRange(currentDb()),   // { start, end, multi_week }: Nastavitve → Dnevi
+  day_range: { ...dayRange(currentDb()), max_days: MAX_SPAN_DAYS },   // { start, end, multi_week, max_days }: Nastavitve → Dnevi
   teachers: teacherNames(),
   teacher_emails: Object.fromEntries(q('SELECT name, email FROM teacher WHERE email IS NOT NULL').map(r => [r.name, r.email])),
   students: q('SELECT name FROM student ORDER BY name').map(r => r.name),
@@ -33,59 +33,8 @@ route('GET', '/api/meta', () => ({
                           // admin_simulated: staging page with ?admin=false (X-Sim-Admin) acts as a non-admin
 }));
 
-// The round's content language (Nastavitve → Runde in baza): Discord messages, day labels, default e-mail templates and
-// the e-mails' tables are written in it (the pages' own language is each browser's choice, X-Lang). Changing it relabels the days.
-route('PUT', '/api/language', (_, body) => {
-  const language = String(body.language ?? '');
-  if (!LANGS.includes(language)) throw new HttpError(400, T('Neznan jezik: {language}', { language }));
-  return tx(() => {
-    setSetting(currentDb(), 'language', language);
-    relabelDays(currentDb());
-    return { language };
-  });
-});
-
 // Who the server thinks you are: { user, admin }
 route('GET', '/api/me', () => currentUser());
-
-// ---- rounds ----
-route('GET', '/api/rounds', () => listRounds());
-route('GET', '/api/rounds/:id/summary', ({ id }) => roundSummary(id));
-// New round (wizard): { name, source, language, start, end, days: [dates], teachers, templates, signature, sender, discord, classes: true | [codes], students }.
-// Only { name, students } = the old form: everything from the current round, its days included.
-route('POST', '/api/rounds', (_, body) => {
-  const name = required('ime runde')(body.name), opts = { students: bool(body.students) };
-  if (body.source !== undefined) opts.source = int(body.source);
-  if (body.language !== undefined) {
-    if (!LANGS.includes(body.language)) throw new HttpError(400, T('Neznan jezik: {language}', { language: body.language }));
-    opts.language = body.language;
-  }
-  for (const k of ['teachers', 'templates', 'signature', 'sender', 'discord']) if (body[k] !== undefined) opts[k] = bool(body[k]);
-  if (body.classes !== undefined) opts.classes = Array.isArray(body.classes) ? [...new Set(body.classes.map(c => String(c).trim()).filter(Boolean))] : bool(body.classes);
-  if (Array.isArray(opts.classes) && opts.classes.length > 1000) throw new HttpError(400, T('Preveč oddelkov naenkrat (največ 1000)'));
-  if (body.days !== undefined) {
-    const start = isoDate('Začetek')(body.start), end = isoDate('Konec')(body.end);
-    if (end < start) throw new HttpError(400, T('Konec mora biti na ali po začetku'));
-    if ((Date.parse(end) - Date.parse(start)) / 86400e3 > MAX_SPAN_DAYS) throw new HttpError(400, T('Obdobje je lahko dolgo največ {n} dni', { n: MAX_SPAN_DAYS }));
-    if (!Array.isArray(body.days)) throw new HttpError(400, T('Dnevi: seznam datumov'));
-    opts.days = body.days.map(d => isoDate('Dan')(d));
-    if (opts.days.some(d => d < start || d > end)) throw new HttpError(400, T('Vsi dnevi morajo biti med začetkom in koncem'));
-    Object.assign(opts, { start, end });
-  }
-  return createRound(name, opts);
-});
-route('PATCH', '/api/rounds/:id', ({ id }, body) => renameRound(id, required('ime runde')(body.name)));
-route('DELETE', '/api/rounds/:id', ({ id }) => deleteRound(id));
-
-// ---- the current round's database file ----
-route('GET', '/api/db/export', () => { const f = exportCurrent(); return new FileResponse(f.buffer, f.filename); });
-route('POST', '/api/db/import', (_, body, query) => importCurrent(body, query.get('confirm') === '1'), { raw: true });
-
-// ---- backups in data/backups/ (admins only): list, download, restore into the current round ----
-route('GET', '/api/backups', () => listBackups(), { admin: true });
-route('GET', '/api/backups/:name', ({ name }) => new FileResponse(readFileSync(backupFile(name)), name), { admin: true });
-// { confirmed }: needed for a copy of another round (else 409 { confirm }); the current database is backed up first
-route('POST', '/api/backups/:name/restore', ({ name }, body) => restoreBackup(name, bool(body.confirmed)), { admin: true });
 
 // ---- limits: can't go below what is already in use ----
 const IN_USE = {
@@ -113,7 +62,7 @@ route('PATCH', '/api/settings', (_, body) => tx(() => {
     if (v === null || v < def.min || v > def.max) throw new HttpError(400, T('{label}: vrednost mora biti med {min} in {max}', { label: T(def.label), min: def.min, max: def.max }));
     const used = IN_USE[key](v);
     if (used) throw new HttpError(400, used);
-    q('INSERT INTO setting(key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, String(v)]);
+    putSetting(key, v);
   }
   return settings();
 }));
@@ -164,12 +113,6 @@ route('POST', '/api/teachers/emails', (_, body) => {
 route('DELETE', '/api/teachers/:name', ({ name }) => { q('DELETE FROM teacher WHERE name = $1', [name]); return { ok: true }; });
 
 // ---- presentation days (header of sheet Urnik): a date each, labels generated from the dates (src/days.js) ----
-const isoDate = label => v => {
-  const s = String(v ?? '').trim();
-  if (!validDate(s)) throw new HttpError(400, T('{label}: izberi datum', { label: T(label) }));
-  return s;
-};
-const MAX_SPAN_DAYS = 120;
 const dayUse = id => one(`SELECT (SELECT count(*) FROM slot_option WHERE day_id = $1) AS options,
   (SELECT count(*) FROM student_lesson WHERE day_id = $1) AS lessons`, [id]);
 const dayDesc = d => `${d.label} (${[d.options && T('termini: {options}', { options: d.options }), d.lessons && T('ure v urnikih dijakov: {lessons}', { lessons: d.lessons })].filter(Boolean).join(', ')})`;
@@ -178,9 +121,7 @@ const dayDesc = d => `${d.label} (${[d.options && T('termini: {options}', { opti
 // period stays deleted), days outside it are removed. Removing days that hold slots or timetable hours needs
 // confirmed = true (else the answer is { confirm, message } and nothing changes) and saves the database to data/backups/ first.
 route('PUT', '/api/day-range', (_, body) => {
-  const start = isoDate('Začetek')(body.start), end = isoDate('Konec')(body.end);
-  if (end < start) throw new HttpError(400, T('Konec mora biti na ali po začetku'));
-  if ((Date.parse(end) - Date.parse(start)) / 86400e3 > MAX_SPAN_DAYS) throw new HttpError(400, T('Obdobje je lahko dolgo največ {n} dni', { n: MAX_SPAN_DAYS }));
+  const { start, end } = period(body);
   const old = dayRange(currentDb());
   const remove = q('SELECT id, label, date FROM day WHERE date IS NULL OR date < $1 OR date > $2 ORDER BY sort_order', [start, end])
     .map(d => ({ ...d, ...dayUse(d.id) }));
@@ -194,8 +135,7 @@ route('PUT', '/api/day-range', (_, body) => {
   return tx(() => {
     for (const d of remove) q('DELETE FROM day WHERE id = $1', [d.id]);
     for (const d of add) q('INSERT INTO day(label, date) VALUES ($1, $1)', [d]);
-    setSetting(currentDb(), 'start_date', start);
-    setSetting(currentDb(), 'end_date', end);
+    setPeriod(currentDb(), start, end);
     relabelDays(currentDb());
     return { ...dayRange(currentDb()), added: add, removed: remove.map(d => d.label), backup };
   });

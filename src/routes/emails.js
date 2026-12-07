@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { FileResponse, HttpError, route, text } from '../http.js';
-import { contentLang, inContentLang, one, q } from '../store.js';
+import { contentLang, inContentLang, one, putSetting, q, setting } from '../store.js';
 import { T } from '../i18n.js';
 import { slug, stamp } from '../config.js';
 import { currentRound } from '../rounds.js';
@@ -159,7 +159,7 @@ const tableText = ({ head, rows }) => [head, ...rows].map(r => r.map(v => String
 
 // ---- signature (Nastavitve → Email podpis): HTML or plain text, stored as written in setting.email_signature ----
 const SIGNATURE_MAX = 500_000;   // characters (a small embedded logo fits)
-const signatureSource = () => one("SELECT value FROM setting WHERE key = 'email_signature'")?.value ?? '';
+const signatureSource = () => setting('email_signature') ?? '';
 // The cleaned signature: { source, html, text, removed } — html is always sanitized, whoever wrote the source
 function signature(source = signatureSource()) {
   const { html, removed } = sanitizeHtml(source);
@@ -247,7 +247,7 @@ const mbox = messages => Buffer.from(messages.map(m =>
   `From - ${new Date().toUTCString()}\n${m.replace(/\r\n/g, '\n').replace(/^From /gm, '>From ')}\n`).join(''), 'utf8');
 
 const kindsParam = s => { const ks = (s || Object.keys(KINDS).join(',')).split(',').filter(Boolean).map(kindOf); if (!ks.length) throw new HttpError(400, T('Izberi vsaj eno vrsto emaila')); return ks; };
-const fromSetting = () => one("SELECT value FROM setting WHERE key = 'email_from'")?.value ?? '';
+const fromSetting = () => setting('email_from') ?? '';
 
 // All drafts of the chosen kinds (open = skip teachers ticked in the Checklist): [{ kind, teacher, name, data }]
 function drafts(kinds, onlyOpen) {
@@ -287,8 +287,7 @@ route('DELETE', '/api/emails/:kind', ({ kind }) => { q('DELETE FROM email_templa
 route('PUT', '/api/email-from', (_, body) => {
   const from = text(body.from);
   if (from && !sender(from)) throw new HttpError(400, T('Pošiljatelj: vpiši naslov, npr. Ime Priimek <ime.priimek@…>'));
-  if (from) q("INSERT INTO setting(key, value) VALUES ('email_from', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [from]);
-  else q("DELETE FROM setting WHERE key = 'email_from'");
+  putSetting('email_from', from);
   return { from: from ?? '' };
 });
 
@@ -303,8 +302,7 @@ route('GET', '/api/email-signature', () => signature());
 route('POST', '/api/email-signature/preview', (_, body) => signature(signatureInput(body.source)));
 route('PUT', '/api/email-signature', (_, body) => {
   const source = signatureInput(body.source);
-  if (source) q("INSERT INTO setting(key, value) VALUES ('email_signature', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [source]);
-  else q("DELETE FROM setting WHERE key = 'email_signature'");
+  putSetting('email_signature', source);
   return signature(source);
 });
 

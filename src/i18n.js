@@ -6,6 +6,7 @@
 //   runs inside inContentLang(…).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import EN from './i18n-en.js';
+import { getSetting } from './settings.js';
 
 export const LANGS = ['sl', 'en'];
 const norm = l => (l === 'en' ? 'en' : 'sl');
@@ -14,7 +15,7 @@ export const withLang = (lang, fn) => als.run(norm(lang), fn);
 export const currentLang = () => als.getStore() || 'sl';
 
 // The round's content language from a connection (default sl)
-export const contentLangOf = conn => norm(conn.prepare("SELECT value FROM setting WHERE key = 'language'").get()?.value);
+export const contentLangOf = conn => norm(getSetting(conn, 'language'));
 
 const fill = (s, vars) => (vars ? s.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? String(vars[k]) : m)) : s);
 const lookup = (sl, lang) => (lang === 'en' && sl in EN ? EN[sl] : sl);
