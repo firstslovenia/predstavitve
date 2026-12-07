@@ -79,3 +79,29 @@ export async function seedRound(api, opts = {}) {
   const meta = await api.ok('GET', '/api/meta', undefined, opts);
   return { meta, days: meta.days };
 }
+
+// A fake v.sync.si (easistent-tt API, GET /all?week=N) for the import routes: start the server with
+// { EATT_URL: vsync.url }. Week CURRENT_WEEK starts on `monday` (YYYY-MM-DD); events(week) gives that week's events
+// ({ classKey, dayIndex (0 = Monday), periodIndex (0 = our 1. ura), title: { short, long }, teacherKey, classroomKey, flags }).
+export const CURRENT_WEEK = 10;
+const BELLS = [['07:30', '08:15'], ['08:20', '09:05'], ['09:10', '09:55'], ['10:00', '10:45'], ['11:05', '11:50'], ['11:55', '12:40'],
+  ['12:45', '13:30'], ['13:35', '14:20'], ['14:25', '15:10'], ['15:15', '16:00']];
+const offset = hm => { const [h, m] = hm.split(':').map(Number); return (h * 60 + m) * 60000; };
+export async function startFakeVsync({ monday, classes, teachers, events }) {
+  const { createServer } = await import('node:http');
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname !== '/all') { res.writeHead(404).end(); return; }
+    const week = url.searchParams.has('week') ? Number(url.searchParams.get('week')) : CURRENT_WEEK;
+    const start = Date.parse(monday + 'T00:00:00Z') + (week - CURRENT_WEEK) * 7 * 86400e3;
+    res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({
+      currentWeek: CURRENT_WEEK, classes, teachers,
+      week: { dates: [0, 1, 2, 3, 4].map(i => new Date(start + i * 86400e3).toISOString()),
+        hourOffsets: BELLS.map(([a, b]) => ({ startOffset: offset(a), endOffset: offset(b) })),
+        events: events(week).map(e => ({ flags: [], classroomKey: null, teacherKey: null, ...e })) },
+    }));
+  });
+  const port = await freePort();
+  await new Promise(r => server.listen(port, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${port}`, close: () => new Promise(r => server.close(r)) };
+}
