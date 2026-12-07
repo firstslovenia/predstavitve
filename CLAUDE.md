@@ -21,8 +21,9 @@ is at the end of this file ("Feature reference"); read it before larger changes 
 - Node 22.13+ (Docker: node:24-alpine), plain `node:http`, `node:sqlite`, vanilla JS ES modules, plain HTML tables.
 - **No npm dependencies and no build step.** Keep it that way.
 - `npm start` → http://localhost:3000. `npm run db:reset` deletes the first round's database.
-- There is no test suite: verify API changes with curl / small node scripts against a copy of a real database
-  (e.g. `DB_PATH=<scratch>/test.db PORT=3013 npm start`), and UI changes in the browser (no console errors).
+- `npm test` (`node --test`, `test/`) covers the database migrations only (see Database changes). Verify API changes with
+  curl / small node scripts against a copy of a real database (e.g. `DB_PATH=<scratch>/test.db PORT=3013 npm start`), and
+  UI changes in the browser (no console errors).
 - Test UI/CSS changes in Firefox too, not only Chromium. If Firefox is missing, install it for Playwright
   (`npx playwright install firefox`) and check the change there as well.
 
@@ -30,7 +31,8 @@ is at the end of this file ("Feature reference"); read it before larger changes 
 ```
 server.js            static files from public/, /api/… run inside the request's round (X-Round header / ?round=)
 src/config.js        paths (DB_PATH, data/, backups/), time helpers
-src/db.js            schema loading, migrations (DATA_STEPS), import checks, round_info
+src/db.js            schema loading, migrate() (the runner), new / open database, import checks, round_info
+src/migrations.js    MIGRATIONS: one entry per schema version (name, data step, copyWhere), default stanja
 src/rounds.js        one SQLite file per round, AsyncLocalStorage: inRound / currentDb; createRound (wizard), roundSummary
 src/http.js          route(), dispatch(), HttpError, input converters (text, int, bool, hhmm, color, …)
 src/store.js         q() / one() / tx() on the current round's database, settings
@@ -50,6 +52,7 @@ db/schema.sql        tables + views (v_class_slot, v_slot_option, v_student_less
 public/js/main.js    hash router, round switcher, theme, language switcher
 public/js/i18n.js    page texts: T() / P(), LOCALE; English in public/js/i18n-en.js
 scripts/i18n-check.js  npm run i18n:check — texts used with T() / P() that have no English entry
+test/                npm test: migrations.test.js, fixtures/ (old schemas vN + made-up rows, no real data)
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
 public/js/pages/*.js one module per page
 ```
@@ -73,16 +76,29 @@ public/js/pages/*.js one module per page
   `{profesor}`, `{od}`, `{do}`, `{tabela}` in both languages. Console logs stay Slovenian.
 
 ## Database changes
-- Change `db/schema.sql` and bump `PRAGMA user_version` (now 12).
-- Version history (`DATA_STEPS`): 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice ·
+- Change `db/schema.sql`, bump `PRAGMA user_version` (now 12) and add the next entry at the end of `MIGRATIONS` in
+  `src/migrations.js` (`{ version, name, data?, copyWhere? }`). The list must be 1 … user_version without gaps: the server
+  refuses to start otherwise (`checkMigrations`).
+- Runner (`migrate()` in `src/db.js`), one transaction (an error leaves the file unchanged): old tables are renamed to
+  `old__<t>`, the schema is recreated, matching columns are copied (each table is emptied first, so schema default rows
+  don't clash; `copyWhere` of the skipped versions leaves out rows that must not survive), then the `data` steps of the
+  skipped versions run oldest first (`oldCols(t)` = the old columns; guard on them, a database can skip versions). A
+  structural change needs only schema.sql; add `data` only when rows must be transformed. It returns the versions it went
+  through (`[]` = already current, so it is safe to run again). `openDatabase` saves `data/backups/…-pred-migracijo-*.db`
+  first; an import / restore migrates the uploaded copy (the current database is backed up by the import).
+- History (one line per version in `MIGRATIONS`): 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice ·
   4 stanje colours · 5 stanje opravljeno, period times · 6 round_info; "vse ure opravičene" becomes excused presentation
-  hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`) · 9 option comments (`slot_option.comment`),
-  sent '!' alerts (`discord_alert`) · 10 `day.date` (from the old label), period `setting.start_date` / `end_date`,
-  generated labels, date / time columns in the views · 11 per-student default flags per subject (`student_default`) · 12 `teacher.name` NOT NULL; teachers with name NULL are
-  dropped (`COPY_WHERE`: an import bug added one per lesson without a teacher).
-- Generic migration (`src/db.js`): old tables are renamed, the schema is recreated, matching columns are copied
-  (each table is emptied first, so schema default rows don't clash; `COPY_WHERE` leaves out rows that must not survive). Data that must be transformed goes in
-  `DATA_STEPS[newVersion]`, which runs when migrating from an older version. A backup goes to `data/backups/` first.
+  hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`) · 9 option comments
+  (`slot_option.comment`), sent '!' alerts (`discord_alert`) · 10 `day.date` (from the old label), period
+  `setting.start_date` / `end_date`, generated labels, date / time columns in the views · 11 per-student default flags per
+  subject (`student_default`) · 12 `teacher.name` NOT NULL; teachers with name NULL are dropped (`copyWhere`: an import bug
+  added one per lesson without a teacher).
+- `npm test` builds a new database, migrates every old schema in `test/fixtures/` (`schema-vN.sql`, some with made-up
+  `data-vN.sql`) and any real `.db` found in `data/backups/`, `data/`, the repo root or `MIGRATION_DBS` (paths / folders,
+  `:`-separated; copied first, never changed), and checks: same `sqlite_master` as a new database, `integrity_check`,
+  `foreign_key_check`, views run, a second migrate changes nothing, a failing step rolls back, the backup is written.
+  After a schema change add `test/fixtures/schema-v<old>.sql` (the previous schema.sql, `git show HEAD:db/schema.sql`) and,
+  for a `data` step, rows in `data-v<old>.sql` plus a test that checks them.
 - Existing production databases must keep working: test the migration on a copy of an older `.db`.
 - Files in `data/`: `predstavitve.db` (first round), `runda-N.db`, `rounds.json`, `backups/`. A new database is created
   from `db/schema.sql` plus `db/seed.sql` if it exists (not in git, not in the image).

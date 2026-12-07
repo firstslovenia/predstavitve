@@ -6,6 +6,7 @@
   "engines": { "node": ">=22.13" },
   "scripts": {
     "start": "node server.js",
+    "test": "node --test \"test/*.test.js\"",
     "i18n:check": "node scripts/i18n-check.js",
     "db:reset": "rm -f data/predstavitve.db data/predstavitve.db-wal data/predstavitve.db-shm && echo 'Baza prve runde pobrisana — ob naslednjem npm start se ustvari znova (iz db/seed.sql, če obstaja, sicer prazna)'"
   }

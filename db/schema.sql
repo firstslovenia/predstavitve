@@ -1,4 +1,4 @@
--- Predstavitve po razredih — SQLite schema (version 11)
+-- Predstavitve po razredih — SQLite schema (version: PRAGMA user_version below; history in src/migrations.js)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
