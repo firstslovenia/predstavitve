@@ -1,9 +1,9 @@
 // Classes (sheet "Profesorji(editstanje)"): slots, chosen option, stanje — and their presenters (sheet "Predstavitve(editdijaki)")
 import { HttpError, int, required, route, text, updateSql } from '../http.js';
-import { addMissingTeachers, one, q, settings, teacherNames, tx } from '../store.js';
+import { addMissingTeachers, one, q, SETTINGS, settings, teacherNames, tx } from '../store.js';
 import { addPresenter, addWilling, moveClassSlot } from '../presenters.js';
 import { backupCurrent } from '../rounds.js';
-import { classHourSlots, classLessons, dayTimetable, sameClass } from '../vsync.js';
+import { classHourSlots, classLessons, classSlots, dayTimetable, sameClass } from '../vsync.js';
 import { T } from '../i18n.js';
 
 // Each class with its status (v_class), all its options and its presenters (v_presenter)
@@ -100,52 +100,112 @@ route('POST', '/api/classes/:code/options/:n/fill', async ({ code, n }) => {
 });
 
 // Razredne ure (RUR) of all classes from v.sync.si: every RUR on our days goes into the class's first empty option
-// (primarna, then alternative 1, 2 …). Filled options are never changed; a RUR already in an option is skipped.
-// The database is saved to data/backups/ first.
-route('POST', '/api/classes/import-rur', async () => {
-  const days = q('SELECT id, label, date, sort_order FROM day ORDER BY sort_order, id');
+// (primarna, then alternative 1, 2 …). Optionally the lessons of chosen other subjects (where a presentation is possible
+// too) follow as extra alternatives, after the RURs, in time order. Filled options are never changed; a slot already in an
+// option is skipped.
+const subjectList = v => [...new Set((Array.isArray(v) ? v : []).map(text).filter(Boolean))];
+// v.sync.si slots of our days: RURs and (when wanted) every lesson; null = not read
+async function rurSource(withLessons) {
+  const days = q('SELECT id, label, date, sort_order FROM day ORDER BY date IS NULL, date, sort_order, id');
   if (!days.length) throw new HttpError(400, T('Najprej dodaj dneve predstavitev v Nastavitvah'));
-  let r;
-  try { r = await classHourSlots(days, teacherNames()); } catch (e) { throw new HttpError(502, e.message); }
+  let r, all = null;
+  try {
+    r = await classHourSlots(days, teacherNames());
+    if (withLessons) all = await classSlots(days, teacherNames());
+  } catch (e) { throw new HttpError(502, e.message); }
   if (r.unknownDays.length === days.length) throw new HttpError(400, T('Nobenega dneva ni bilo mogoče najti na v.sync.si ({days})', { days: r.unknownDays.join(', ') }));
-  const { max_alternatives, max_periods } = settings();
   const dayOrder = new Map(days.map((d, i) => [d.id, i]));
-  r.slots.sort((a, b) => dayOrder.get(a.day_id) - dayOrder.get(b.day_id) || a.period - b.period);
-  const backup = backupCurrent('pred-uvozom-rur');
-  const out = tx(() => {
+  const byTime = (a, b) => dayOrder.get(a.day_id) - dayOrder.get(b.day_id) || a.period - b.period;
+  r.slots.sort(byTime);
+  all?.slots.sort(byTime);
+  return { days, rur: r.slots, lessons: all?.slots.filter(s => !s.rur && s.subject) || [], unknownDays: r.unknownDays };
+}
+
+// GET /api/classes/rur-subjects — the subjects taught in our classes on our days (RUR left out), for the menu where
+// the ones a presentation can also go to are ticked: [{ subject, long, classes, slots }]
+route('GET', '/api/classes/rur-subjects', async () => {
+  const { lessons, unknownDays } = await rurSource(true);
+  const codes = q('SELECT code FROM class ORDER BY sort_order, code').map(c => c.code);
+  const subjects = new Map();
+  for (const s of lessons) {
+    const code = codes.find(c => sameClass(s.className, c));
+    if (!code) continue;
+    if (!subjects.has(s.subject)) subjects.set(s.subject, { subject: s.subject, long: s.subjects.map(x => x.long).filter(Boolean).join(' / '), classes: new Set(), slots: 0 });
+    const x = subjects.get(s.subject);
+    x.classes.add(code); x.slots++;
+  }
+  return {
+    subjects: [...subjects.values()].map(x => ({ ...x, classes: x.classes.size })).sort((a, b) => a.subject.localeCompare(b.subject)),
+    unknownDays, max_alternatives: settings().max_alternatives,
+  };
+});
+
+// POST /api/classes/import-rur { subjects: ['MAT', …], preview, raise }
+// preview: nothing is written, the answer lists what would be added. raise: Največ alternativ goes up to what is needed
+// (at most 10). The database is saved to data/backups/ first.
+route('POST', '/api/classes/import-rur', async (_, body) => {
+  const subjects = new Set(subjectList(body.subjects));
+  const preview = !!body.preview;
+  const { days, rur, lessons, unknownDays } = await rurSource(subjects.size > 0);
+  const extra = lessons.filter(s => subjects.has(s.subject));
+  const { max_periods } = settings();
+  const limit = SETTINGS.max_alternatives.max;
+  const dayLabel = id => days.find(d => d.id === id).label;
+
+  const run = () => {
     const classes = q('SELECT code FROM class ORDER BY sort_order, code').map(c => c.code);
-    const res = { added: [], existing: 0, full: [], tooLate: [], noRur: [], unknownClasses: [], addedTeachers: [], willing: [] };
-    const used = new Set();
-    for (const code of classes) {
-      const mine = r.slots.filter(s => sameClass(s.className, code));
-      mine.forEach(s => used.add(s));
-      if (!mine.length) { res.noRur.push(code); continue; }
-      const options = q('SELECT * FROM slot_option WHERE class_code = $1', [code]);
-      const isEmpty = n => { const o = options.find(x => x.option_no === n);
-        return !o || [o.day_id, o.period, o.room, o.subject, o.teacher, o.comment].every(v => v === null); };
-      let changed = false;
-      for (const s of mine) {
-        if (options.some(o => o.day_id === s.day_id && o.period === s.period)) { res.existing++; continue; }
-        const label = `${code} ${days.find(d => d.id === s.day_id).label} ${s.period}. ura`;
-        if (s.period > max_periods) { res.tooLate.push(label); continue; }
-        const n = Array.from({ length: max_alternatives + 1 }, (_, i) => i).find(isEmpty);
-        if (n === undefined) { res.full.push(label); continue; }
-        res.addedTeachers.push(...addMissingTeachers([s]));
-        const row = one(`INSERT INTO slot_option(class_code, option_no, day_id, period, room, subject, teacher)
-          VALUES ($1, $2, $3, $4, $5, 'RUR', $6)
-          ON CONFLICT (class_code, option_no) DO UPDATE SET day_id = $3, period = $4, room = $5, subject = 'RUR', teacher = $6
-          RETURNING *`, [code, n, s.day_id, s.period, s.room, s.teacher]);
-        const i = options.findIndex(o => o.option_no === n);
-        if (i >= 0) options[i] = row; else options.push(row);
-        res.added.push({ code, option_no: n, day: days.find(d => d.id === s.day_id).label, period: s.period, room: s.room, teacher: s.teacher });
-        changed = true;
+    let maxAlt = settings().max_alternatives;
+    // res.need = the alternatives needed so that everything fits
+    const plan = (cap) => {
+      const res = { added: [], existing: 0, full: [], tooLate: [], noRur: [], unknownClasses: [], need: 0 };
+      const used = new Set();
+      for (const code of classes) {
+        const mine = rur.filter(s => sameClass(s.className, code)), more = extra.filter(s => sameClass(s.className, code));
+        mine.forEach(s => used.add(s)); more.forEach(s => used.add(s));
+        if (!mine.length) res.noRur.push(code);
+        if (!mine.length && !more.length) continue;
+        const options = q('SELECT * FROM slot_option WHERE class_code = $1', [code]);
+        const taken = new Set(options.filter(o => [o.day_id, o.period, o.room, o.subject, o.teacher, o.comment].some(v => v !== null)).map(o => o.option_no));
+        const slots = options.filter(o => o.day_id !== null && o.period !== null).map(o => `${o.day_id}|${o.period}`);
+        for (const s of [...mine.map(x => ({ ...x, subject: 'RUR' })), ...more]) {
+          if (slots.includes(`${s.day_id}|${s.period}`)) { res.existing++; continue; }
+          const label = `${code} ${dayLabel(s.day_id)} ${s.period}. ura ${s.subject}`;
+          if (s.period > max_periods) { res.tooLate.push(label); continue; }
+          let n = 0;
+          while (taken.has(n)) n++;
+          res.need = Math.max(res.need, n);
+          taken.add(n); slots.push(`${s.day_id}|${s.period}`);   // also when it doesn't fit, so `need` keeps counting
+          if (n > cap) { res.full.push(label); continue; }
+          res.added.push({ code, option_no: n, day_id: s.day_id, day: dayLabel(s.day_id), period: s.period, subject: s.subject,
+            room: s.room, teacher: s.teacher, apiTeacher: s.apiTeacher, rur: s.subject === 'RUR' });
+        }
       }
-      if (changed) res.willing.push(...addWilling({ classCode: code }).added.map(name => `${code}: ${name}`));
+      res.unknownClasses = [...new Set([...rur, ...extra].filter(s => !used.has(s)).map(s => s.className))].sort();
+      return res;
+    };
+    let res = plan(maxAlt);
+    const need = Math.min(res.need, limit);
+    const raised = body.raise && need > maxAlt ? need : null;
+    if (raised) { res = plan(raised); maxAlt = raised; }
+    const out = { ...res, need: res.need, max_alternatives: maxAlt, raised, addedTeachers: [], willing: [] };
+    if (preview) return out;
+    if (raised) q("INSERT INTO setting(key, value) VALUES ('max_alternatives', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [String(raised)]);
+    for (const a of res.added) {
+      const t = { teacher: a.teacher, apiTeacher: a.apiTeacher };
+      out.addedTeachers.push(...addMissingTeachers([t]));
+      a.teacher = t.teacher;
+      one(`INSERT INTO slot_option(class_code, option_no, day_id, period, room, subject, teacher)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        ON CONFLICT (class_code, option_no) DO UPDATE SET day_id = $3, period = $4, room = $5, subject = $6, teacher = $7`,
+        [a.code, a.option_no, a.day_id, a.period, a.room, a.subject, a.teacher]);
     }
-    res.unknownClasses = [...new Set(r.slots.filter(s => !used.has(s)).map(s => s.className))].sort();
-    return res;
-  });
-  return { ...out, unknownDays: r.unknownDays, backup };
+    for (const code of new Set(res.added.map(a => a.code)))
+      out.willing.push(...addWilling({ classCode: code }).added.map(name => `${code}: ${name}`));
+    return out;
+  };
+  if (preview) return { ...run(), unknownDays };
+  const backup = backupCurrent('pred-uvozom-rur');
+  return { ...tx(run), unknownDays, backup };
 });
 
 // ---- Kdo lahko manjka: unconfirmed classes at one hour ----

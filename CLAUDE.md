@@ -128,7 +128,7 @@ dark theme with violet / cyan gradients and glows (kept per browser).
 
 | Page | Spreadsheet sheet | Data |
 |---|---|---|
-| Termini | Profesorji(editstanje) | `class`, `slot_option`; Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
+| Termini | Profesorji(editstanje) | `class`, `slot_option` (RUR import with extra subjects, see below); Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
 | Minili termini | — | `GET /api/passed`, `GET /api/current`, `POST /api/classes/:code/done` |
 | Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
 | Urnik | Urnik | `GET /api/schedule`, `GET /api/schedule-presenters` — hours with 2+ presentations are blue (⚠ N hkrati); clicking an hour opens a panel (✕ / Esc closes it) with each presentation's room, teacher, subject, stanje, comment and its presenters (oddelek, their lesson then, excused / Jaka; a name opens Urnik dijaka) |
@@ -357,6 +357,14 @@ and teacher. Filled options are never changed and a RUR already in an option is 
 lists classes with no RUR on our days, RURs with no empty option left (raise Največ alternativ) or after the last period,
 and v.sync.si classes missing from Oddelki. A cancelled RUR doesn't count; one split into groups gives `101 / 102` and no
 teacher. The database is saved to `data/backups/…-pred-uvozom-rur-*.db` first.
+
+The button first opens a panel (`GET /api/classes/rur-subjects`: every subject our classes have on our days on v.sync.si,
+RUR left out, parallel groups as `A / B`, with the number of classes and periods). Ticking subjects where a presentation
+can also go (kept per browser, `pref.rurSubjects`) adds their lessons as extra alternatives, after the RURs, in time order,
+into the first empty options (`POST /api/classes/import-rur` `{ subjects, preview, raise }`, lessons from `classSlots` in
+`src/vsync.js`). **Predogled** (`preview: true`) writes nothing and lists the new options per class, what doesn't fit and
+how many alternatives would be needed (`need`); **Po potrebi povečaj Največ alternativ** (`raise`, default on) raises the
+limit to that, at most 10. **Vnesi v opcije** then backs up and writes. Without `subjects` the import is RUR only, as before.
 
 ### Kdo lahko manjka: unconfirmed classes
 

@@ -393,3 +393,14 @@ html[data-theme="aurora"] .subnav a { border-left: 0; padding: 4px 12px; }
 .wizard-hint { opacity: .75; }
 .wizard-gen { margin: 8px 0; }
 .wizard-gen summary { cursor: pointer; font-weight: 600; }
+/* Termini → Vnesi razredne ure: subject menu and preview */
+.wizard.rur-import { max-width: 64em; }
+.rur-subjects { display: grid; grid-template-columns: repeat(auto-fill, minmax(17em, 1fr)); gap: 3px 14px; max-height: 24em; overflow: auto;
+  padding: 6px 4px; border: 1px solid var(--line); border-radius: 4px; margin-bottom: 8px; }
+.rur-subjects label { display: flex; gap: 6px; align-items: baseline; }
+.rur-import .muted { opacity: .65; }
+.rur-import .alert-text { color: var(--del); font-weight: 600; cursor: pointer; }
+.rur-raise { display: flex; gap: 4px; align-items: center; }
+.rur-preview td { vertical-align: top; }
+.rur-slot { display: inline-block; margin: 1px 6px 1px 0; padding: 0 4px; border-radius: 3px; background: var(--opt-alt); white-space: nowrap; font-size: 13px; }
+.rur-slot.rur { background: var(--opt-primary); font-weight: 600; }

@@ -127,6 +127,40 @@ export async function classHourSlots(days, ourTeachers) {
 export const sameClass = (a, b) => norm(a) === norm(b);
 
 /**
+ * Every lesson of every class on our days (Termini → Vnesi razredne ure: other subjects as extra alternatives).
+ * Returns { slots: [{ className, day_id, period, subject, subjects: [{ short, long }], rur, room, teacher, apiTeacher }], unknownDays }.
+ * One slot per class / day / period: parallel groups give subject "A / B" (sorted), rooms joined and a teacher only if
+ * they all share one. Cancelled lessons are left out; rur = one of the lessons is the razredna ura.
+ */
+export async function classSlots(days, ourTeachers) {
+  const { map, unknown } = await resolveDays(days);
+  const bySlot = new Map();
+  for (const [dayId, { week, dayIndex }] of Object.entries(map)) {
+    const data = await fetchWeek(week);
+    const classes = new Map(data.classes.map(c => [c.key, c.display]));
+    const teachers = new Map(data.teachers.map(t => [t.key, t]));
+    for (const e of data.week.events) {
+      if (e.dayIndex !== dayIndex || e.flags.includes('CANCELED')) continue;
+      const className = classes.get(e.classKey) || e.classKey, period = e.periodIndex + 1;  // API period 0 = our 1. ura
+      const key = `${className}|${dayId}|${period}`;
+      if (!bySlot.has(key)) bySlot.set(key, { className, day_id: Number(dayId), period, rur: false, subjects: new Map(), rooms: [], teachers: [] });
+      const s = bySlot.get(key), t = teachers.get(e.teacherKey), short = e.title.short.trim();
+      if (isClassHour(e)) s.rur = true;
+      if (short && !s.subjects.has(short)) s.subjects.set(short, (e.title.long || '').trim());
+      if (e.classroomKey) s.rooms.push(e.classroomKey);
+      if (e.teacherKey) s.teachers.push({ apiTeacher: t ? t.short : e.teacherKey, teacher: t ? matchTeacher(t, ourTeachers) : null });
+    }
+  }
+  const slots = [...bySlot.values()].map(({ rooms, teachers, subjects, ...s }) => {
+    const uniq = [...new Map(teachers.map(t => [t.apiTeacher, t])).values()];
+    const subj = [...subjects].sort((a, b) => a[0].localeCompare(b[0])).map(([short, long]) => ({ short, long }));
+    return { ...s, subject: subj.map(x => x.short).join(' / '), subjects: subj, room: [...new Set(rooms)].join(' / ') || null,
+      ...(uniq.length === 1 ? uniq[0] : { teacher: null, apiTeacher: '' }) };
+  });
+  return { slots, unknownDays: unknown };
+}
+
+/**
  * Razredniki from v.sync.si: for every class, the teacher who holds its razredna ura (RUR) most often in the current
  * week, the weeks around it and the weeks of our days (a substitute in one week is outvoted; cancelled RUR don't count).
  * Returns [{ className, apiTeacher, teacher }] — teacher = our name for them (first initial + surname) or null.
