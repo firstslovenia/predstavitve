@@ -1,9 +1,9 @@
--- Predstavitve po razredih — SQLite schema (version 10)
+-- Predstavitve po razredih — SQLite schema (version 11)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 10;
+PRAGMA user_version = 11;
 
 -- Which round this database belongs to (one row). Checked when a .db file is imported into a round.
 CREATE TABLE round_info (
@@ -118,6 +118,16 @@ CREATE TABLE student_lesson (
   opravicilo INTEGER CHECK (opravicilo IN (0, 1)),
   willing INTEGER NOT NULL DEFAULT 0 CHECK (willing IN (0, 1)),  -- "pripravljen manjkati": added to every presentation at this hour
   PRIMARY KEY (student_name, day_id, period)
+);
+
+-- A student's default flags per subject: every hour of theirs with this subject gets Jaka = 1 (jaka) and / or
+-- "manjkam" (willing) — applied when the default is set and to new hours on import / copy. Jaka defaults are admin-only.
+CREATE TABLE student_default (
+  student_name TEXT NOT NULL REFERENCES student(name) ON UPDATE CASCADE ON DELETE CASCADE,
+  subject TEXT NOT NULL COLLATE NOCASE CHECK (trim(subject) <> ''),   -- as in the timetable ('/' = free hour)
+  jaka INTEGER NOT NULL DEFAULT 0 CHECK (jaka IN (0, 1)),
+  willing INTEGER NOT NULL DEFAULT 0 CHECK (willing IN (0, 1)),
+  PRIMARY KEY (student_name, subject)
 );
 
 -- Presenters of a class (at most max_presenters per class).

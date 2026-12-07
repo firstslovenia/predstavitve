@@ -72,12 +72,12 @@ public/js/pages/*.js one module per page
   `{profesor}`, `{od}`, `{do}`, `{tabela}` in both languages. Console logs stay Slovenian.
 
 ## Database changes
-- Change `db/schema.sql` and bump `PRAGMA user_version` (now 10).
+- Change `db/schema.sql` and bump `PRAGMA user_version` (now 11).
 - Version history (`DATA_STEPS`): 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice ·
   4 stanje colours · 5 stanje opravljeno, period times · 6 round_info; "vse ure opravičene" becomes excused presentation
   hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`) · 9 option comments (`slot_option.comment`),
   sent '!' alerts (`discord_alert`) · 10 `day.date` (from the old label), period `setting.start_date` / `end_date`,
-  generated labels, date / time columns in the views.
+  generated labels, date / time columns in the views · 11 per-student default flags per subject (`student_default`).
 - Generic migration (`src/db.js`): old tables are renamed, the schema is recreated, matching columns are copied
   (each table is emptied first, so schema default rows don't clash). Data that must be transformed goes in
   `DATA_STEPS[newVersion]`, which runs when migrating from an older version. A backup goes to `data/backups/` first.
@@ -306,7 +306,17 @@ screens): **Runde in baza** (`splosno`: rounds, content language, database file)
 
 Every hour holds subject, teacher, **J** (Jaka: 1 = verjetno lahko, 0 = profesor ni obveščen), **opr.** (Opravičilo) and
 **manjkam**, and shows that hour's presentations (▶ code = the student presents it, plain code = another presentation then).
-`PATCH /api/students/:name/hours/:day/:period` changes any of these.
+`PATCH /api/students/:name/hours/:day/:period` changes any of these. **J and opr. are admin-only** (the PATCH answers 403
+"J in opravičilo lahko spreminjajo samo admini" when the body has `jaka` / `opravicilo`; **Opraviči ure predstavitev** is an
+admin route; the page disables them for others); **manjkam** anyone can set (students too).
+
+- **Privzete ure** (per student, `student_default`, `GET` / `PUT /api/students/:name/defaults` `{ subject, jaka, willing }`,
+  `DELETE /api/students/:name/defaults/:subject`): for a subject (as in the timetable, case ignored; `/` = free hours) every
+  hour of the student with it gets J = 1 and / or manjkam. Turning one on applies it right away (J only where it is empty,
+  manjkam where it is off, and the student is put on the presentations then like a ticked manjkam); after an import or
+  **Kopiraj urnik** it applies to the new hours only (a day / period whose subject was not there before), so a value changed
+  by hand is kept. Turning it off changes no hour. Setting / changing J = 1 or deleting a default with J = 1 is admin-only,
+  manjkam defaults anyone. Copied with the students to a new round.
 
 - **Import from v.sync.si** (one student or all): the class's lessons on our days replace the imported hours. Each day's
   date (`day.date`) is found in the right school week; substitutions count, cancelled lessons are free. Teachers are
@@ -375,7 +385,7 @@ for local development only) are admins. `GET /api/me` and `GET /api/meta` return
 `route(…, { admin: true })` answers 403 "Samo za admine" to everyone else; this is the real check, the hidden nav link only
 follows it. Trusting these headers is safe only because the app is reachable through the proxy alone (no published port).
 
-Admin only: the SQL page (nav link hidden for others) and the "Vsi dijaki ob tej uri" list on Kdo lahko manjka, shown
+Admin only: the SQL page (nav link hidden for others), J / opr. on Dijaki (and J defaults in Privzete ure), and the "Vsi dijaki ob tej uri" list on Kdo lahko manjka, shown
 right away for admins (it used to need `?admin=true`).
 
 ### SQL konzola
