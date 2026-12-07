@@ -2,7 +2,7 @@
 import { FileResponse, HttpError, bool, color, email, hhmm, int, required, route, updateSql } from '../http.js';
 import { SETTINGS, contentLang, inContentLang, one, q, settings, teacherNames, tx } from '../store.js';
 import { LANGS, T } from '../i18n.js';
-import { backupCurrent, createRound, currentDb, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
+import { backupCurrent, createRound, roundSummary, currentDb, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
 import { dayRange, relabelDays, schoolDays, setSetting, shortDate, validDate } from '../days.js';
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
@@ -48,7 +48,29 @@ route('GET', '/api/me', () => currentUser());
 
 // ---- rounds ----
 route('GET', '/api/rounds', () => listRounds());
-route('POST', '/api/rounds', (_, body) => createRound(required('ime runde')(body.name), bool(body.students)));
+route('GET', '/api/rounds/:id/summary', ({ id }) => roundSummary(id));
+// New round (wizard): { name, source, language, start, end, days: [dates], teachers, templates, discord, classes: true | [codes], students }.
+// Only { name, students } = the old form: everything from the current round, its days included.
+route('POST', '/api/rounds', (_, body) => {
+  const name = required('ime runde')(body.name), opts = { students: bool(body.students) };
+  if (body.source !== undefined) opts.source = int(body.source);
+  if (body.language !== undefined) {
+    if (!LANGS.includes(body.language)) throw new HttpError(400, T('Neznan jezik: {language}', { language: body.language }));
+    opts.language = body.language;
+  }
+  for (const k of ['teachers', 'templates', 'discord']) if (body[k] !== undefined) opts[k] = bool(body[k]);
+  if (body.classes !== undefined) opts.classes = Array.isArray(body.classes) ? body.classes.map(String) : bool(body.classes);
+  if (body.days !== undefined) {
+    const start = isoDate('Začetek')(body.start), end = isoDate('Konec')(body.end);
+    if (end < start) throw new HttpError(400, T('Konec mora biti na ali po začetku'));
+    if ((Date.parse(end) - Date.parse(start)) / 86400e3 > MAX_SPAN_DAYS) throw new HttpError(400, T('Obdobje je lahko dolgo največ {n} dni', { n: MAX_SPAN_DAYS }));
+    if (!Array.isArray(body.days)) throw new HttpError(400, T('Dnevi: seznam datumov'));
+    opts.days = body.days.map(d => isoDate('Dan')(d));
+    if (opts.days.some(d => d < start || d > end)) throw new HttpError(400, T('Vsi dnevi morajo biti med začetkom in koncem'));
+    Object.assign(opts, { start, end });
+  }
+  return createRound(name, opts);
+});
 route('PATCH', '/api/rounds/:id', ({ id }, body) => renameRound(id, required('ime runde')(body.name)));
 route('DELETE', '/api/rounds/:id', ({ id }) => deleteRound(id));
 

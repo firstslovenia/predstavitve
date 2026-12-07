@@ -6,8 +6,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import path from 'node:path';
 import { BACKUP_DIR, DATA_DIR, DB_PATH, ROUNDS_FILE, rel, slug, sqlPath, stamp } from './config.js';
 import { createEmpty, openDatabase, prepareImport, setRoundInfo } from './db.js';
+import { dayRange, relabelDays, setSetting } from './days.js';
 import { HttpError } from './http.js';
-import { T } from './i18n.js';
+import { T, contentLangOf } from './i18n.js';
 
 let rounds = [];            // [{ id, name, file, created_at, uid }]
 const conns = new Map();    // round id → open connection
@@ -66,28 +67,75 @@ function find(id) {
   return r;
 }
 
-// New round: everything from Nastavitve of the current round (settings, period times, stanja, teachers, days, classes);
-// class stanje starts at the first stanje, no slots or presenters. withStudents also copies the students (no timetables).
-export function createRound(name, withStudents) {
+// What a round holds, for the new round wizard (Nastavitve → Runde in baza): what can be copied from it
+export function roundSummary(id) {
+  const r = find(id), conn = conns.get(r.id);
+  const n = sql => conn.prepare(sql).get().n;
+  const setting = key => conn.prepare('SELECT value FROM setting WHERE key = ?').get(key)?.value || null;
+  return {
+    id: r.id, name: r.name,
+    language: contentLangOf(conn),
+    ...dayRange(conn),
+    days: conn.prepare('SELECT date FROM day WHERE date IS NOT NULL ORDER BY date').all().map(d => d.date),
+    classes: conn.prepare('SELECT code FROM class ORDER BY sort_order, code').all().map(c => c.code),
+    students: n('SELECT count(*) AS n FROM student'),
+    teachers: n('SELECT count(*) AS n FROM teacher'),
+    teacher_emails: n('SELECT count(*) AS n FROM teacher WHERE email IS NOT NULL'),
+    templates: n('SELECT count(*) AS n FROM email_template'),
+    stanja: n('SELECT count(*) AS n FROM stanje'),
+    signature: !!setting('email_signature'),
+    discord: { webhook: !!setting('discord_webhook'), time: setting('discord_time') },
+  };
+}
+
+// New round, copied from round opts.source (default: the current one). Always copied: limits, period times, stanja.
+// Optional (all default true): teachers (with e-mails), templates (e-mail templates, signature, sender), discord (webhook,
+// send time), classes (true = all, or a list of codes; their stanje starts at the first stanje, no slots or presenters),
+// students (name, oddelek, razrednik; no timetables; default false).
+// days: a list of dates (Monday–Friday in start…end, minus holidays) with start / end = the round's period; without
+// them the source's days are copied as they are. language: content language (default the source's).
+// Nothing in an existing round changes, so no backup is needed; a failed creation leaves no file behind.
+export function createRound(name, opts = {}) {
   checkName(name);
+  const src = opts.source ? find(opts.source) : currentRound();
+  const want = k => opts[k] !== false;
   const id = Math.max(...rounds.map(r => r.id)) + 1;
   const round = { id, name, file: `runda-${id}.db`, created_at: new Date().toISOString(), uid: randomUUID() };
   const file = fileOf(round);
   removeDbFiles(file);
   const conn = createEmpty(file);
   try {
-    conn.exec(`ATTACH ${sqlPath(fileOf(currentRound()))} AS src`);
+    conn.exec(`ATTACH ${sqlPath(fileOf(src))} AS src`);
     conn.exec('BEGIN');
     conn.exec(`
-      DELETE FROM setting;     INSERT INTO setting(key, value) SELECT key, value FROM src.setting;
+      DELETE FROM setting;     INSERT INTO setting(key, value) SELECT key, value FROM src.setting WHERE key <> 'discord_last_sent';
       DELETE FROM period_time; INSERT INTO period_time(period, start_time, end_time) SELECT period, start_time, end_time FROM src.period_time;
-      INSERT INTO stanje(label, sort_order, color, confirmed, done) SELECT label, sort_order, color, confirmed, done FROM src.stanje;
-      INSERT INTO teacher(name, email) SELECT name, email FROM src.teacher;
-      INSERT INTO email_template(kind, subject, body) SELECT kind, subject, body FROM src.email_template;
-      INSERT INTO day(id, label, sort_order, date) SELECT id, label, sort_order, date FROM src.day;
-      INSERT INTO class(code, sort_order, stanje)
-        SELECT code, sort_order, (SELECT label FROM stanje ORDER BY sort_order, label LIMIT 1) FROM src.class;`);
-    if (withStudents) conn.exec('INSERT INTO student(name, student_class, razrednik) SELECT name, student_class, razrednik FROM src.student');
+      INSERT INTO stanje(label, sort_order, color, confirmed, done) SELECT label, sort_order, color, confirmed, done FROM src.stanje;`);
+    if (want('teachers')) conn.exec('INSERT INTO teacher(name, email) SELECT name, email FROM src.teacher');
+    if (want('templates')) conn.exec('INSERT INTO email_template(kind, subject, body) SELECT kind, subject, body FROM src.email_template');
+    else conn.exec("DELETE FROM setting WHERE key IN ('email_signature', 'email_from')");
+    if (!want('discord')) conn.exec("DELETE FROM setting WHERE key IN ('discord_webhook', 'discord_time')");
+    if (opts.language) setSetting(conn, 'language', opts.language);
+    if (opts.days) {
+      conn.exec("DELETE FROM setting WHERE key IN ('start_date', 'end_date')");
+      const ins = conn.prepare('INSERT INTO day(label, date) VALUES (?, ?)');
+      for (const d of [...new Set(opts.days)].sort()) ins.run(d, d);
+      if (opts.start) { setSetting(conn, 'start_date', opts.start); setSetting(conn, 'end_date', opts.end); }
+    } else conn.exec('INSERT INTO day(id, label, sort_order, date) SELECT id, label, sort_order, date FROM src.day');
+    relabelDays(conn);
+    if (opts.classes !== false) {
+      const first = '(SELECT label FROM stanje ORDER BY sort_order, label LIMIT 1)';
+      if (Array.isArray(opts.classes)) {
+        const ins = conn.prepare(`INSERT INTO class(code, sort_order, stanje) SELECT code, sort_order, ${first} FROM src.class WHERE code = ?`);
+        for (const c of opts.classes) ins.run(c);
+      } else conn.exec(`INSERT INTO class(code, sort_order, stanje) SELECT code, sort_order, ${first} FROM src.class`);
+    }
+    if (opts.students) {
+      // without teachers a razrednik would point to a missing teacher (foreign key): left empty, detect them again later
+      conn.exec(want('teachers')
+        ? 'INSERT INTO student(name, student_class, razrednik) SELECT name, student_class, razrednik FROM src.student'
+        : 'INSERT INTO student(name, student_class) SELECT name, student_class FROM src.student');
+    }
     conn.exec('COMMIT');
     conn.exec('DETACH src');
   } catch (e) { conn.close(); removeDbFiles(file); throw e; }

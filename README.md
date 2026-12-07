@@ -14,7 +14,7 @@ Node 22.13+ (plain `http`, built-in `node:sqlite`) + vanilla JS. No npm dependen
 - **Opravičevanje, Urnik profesorja, Manjkajoča opravičila** — tables to copy into excuse e-mails.
 - **Checklist, Emaili** — which teachers to write to, e-mail templates, drafts for Thunderbird.
 - **Discord** — every morning the day's presentations are posted to a Discord webhook.
-- **Runde** — each round (e.g. December 2026) is its own database; **Nastavitve** holds teachers, classes, days, period times.
+- **Runde** — each round (e.g. December 2026) is its own database; a new one is made with the **Nova runda** wizard (name, days, what to copy from an earlier round). **Nastavitve** holds teachers, classes, days, period times.
 
 ## Languages
 

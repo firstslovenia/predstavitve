@@ -369,3 +369,25 @@ html[data-theme="aurora"] .subnav a { border-left: 0; padding: 4px 12px; }
   .subnav a { border-left: 0; border-bottom: 3px solid transparent; }
   .subnav a.active { border-bottom-color: var(--link); }
 }
+
+/* Nova runda wizard (Nastavitve → Runde in baza) */
+.wizard { margin: 8px 0 14px; }
+.wizard:has(h3) { border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; max-width: 52em; }
+.wizard h3 { margin: 0 0 8px; }
+.wizard h4 { margin: 12px 0 6px; display: flex; gap: 6px; align-items: center; }
+.wizard button.primary { font-weight: 600; }
+.wizard .muted, .wizard li.muted { opacity: .65; }
+.wizard-steps { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; counter-reset: step; padding: 0; margin: 0 0 12px; }
+.wizard-steps li { counter-increment: step; opacity: .55; }
+.wizard-steps li::before { content: counter(step) ". "; }
+.wizard-steps li.done { opacity: .8; }
+.wizard-steps li.done::before { content: "✓ "; }
+.wizard-steps li.active { opacity: 1; font-weight: 600; border-bottom: 2px solid var(--link); }
+.wizard-days, .wizard-classes { display: grid; grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); gap: 2px 12px; margin-bottom: 8px; }
+.wizard-classes { grid-template-columns: repeat(auto-fill, minmax(5.5em, 1fr)); }
+.wizard-copy { display: flex; flex-direction: column; gap: 4px; }
+.wizard-copy label, .wizard-days label, .wizard-classes label { display: flex; }
+.wizard-review { padding-left: 1.2em; list-style: none; }
+.wizard-review li { margin: 3px 0; }
+.wizard-nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.wizard-hint { opacity: .75; }

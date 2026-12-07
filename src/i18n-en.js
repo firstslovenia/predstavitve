@@ -191,4 +191,6 @@ export default {
   'Stanje ne obstaja': 'The state does not exist',
   'Danes ni dneva predstavitev': 'Today is not a presentation day',
   'Tega opozorila ni več (komentar ali termin se je spremenil)': 'This alert no longer exists (the comment or the slot changed)',
+  'Dnevi: seznam datumov': 'Days: a list of dates',
+  'Vsi dnevi morajo biti med začetkom in koncem': 'All days must be between the start and the end',
 };

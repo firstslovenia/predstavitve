@@ -4,6 +4,7 @@ import { checkbox, el, emailFrame, input, legend, select, toast } from '../dom.j
 import { api, clearPref, enc, get, now, pref, request, setPref } from '../api.js';
 import { loadMeta, meta, paintColor } from '../meta.js';
 import { LANGS, LOCALE, T } from '../i18n.js';
+import { roundWizard } from './roundwizard.js';
 
 // "G, E, R" / "1-4" / "A-D" → list of values (letters upper-cased)
 function parseSpec(spec, kind) {
@@ -55,18 +56,11 @@ export default async function pageNastavitve(root) {
   ];
 
   // ---- rounds ----
-  const rName = el('input', { placeholder: T('npr. Marec 2027') }), rStudents = el('input', { type: 'checkbox' });
   const roundsSection = () => [
     el('h2', {}, T('Runde predstavitev')),
     el('p', {}, T('Vsaka runda ima svoje oddelke, termine, predavatelje in dijake; med rundami preklapljaš zgoraj (Runda). ') +
-      T('Nova runda prenese vse iz Nastavitev trenutne runde (omejitve, čase ur, oddelke, profesorje z emaili, dneve, stanja, predloge emailov); termini, stanja oddelkov in predavatelji so prazni.')),
-    el('div', { class: 'controls' },
-      el('label', {}, T('Ime nove runde'), rName),
-      el('label', { class: 'inline' }, rStudents, T(' prenesi tudi dijake (brez urnikov)')),
-      el('button', { onclick: async () => {
-        const r = await api('POST', '/api/rounds', { name: rName.value, students: rStudents.checked });
-        setPref('round', r.id); toast(T('Ustvarjena runda {name}', { name: r.name })); reload();
-      } }, T('Ustvari novo rundo'))),
+      T('Novo rundo ustvariš s čarovnikom: ime, obdobje in dnevi, nato izbereš, kaj prenese iz obstoječe runde (profesorje, oddelke, dijake …); termini in predavatelji so prazni.')),
+    roundWizard(rounds, reload),
     el('table', {}, el('thead', {}, el('tr', {}, [T('Runda'), T('Ustvarjena'), ''].map(h => el('th', {}, h)))),
       el('tbody', {}, rounds.map(r => el('tr', { class: r.id === meta.round.id ? 'chosen' : '' },
         el('td', {}, input(r.name, async v => { await api('PATCH', `/api/rounds/${r.id}`, { name: v }); reload(); }, { class: 'wide' })),

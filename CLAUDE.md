@@ -31,7 +31,7 @@ is at the end of this file ("Feature reference"); read it before larger changes 
 server.js            static files from public/, /api/… run inside the request's round (X-Round header / ?round=)
 src/config.js        paths (DB_PATH, data/, backups/), time helpers
 src/db.js            schema loading, migrations (DATA_STEPS), import checks, round_info
-src/rounds.js        one SQLite file per round, AsyncLocalStorage: inRound / currentDb
+src/rounds.js        one SQLite file per round, AsyncLocalStorage: inRound / currentDb; createRound (wizard), roundSummary
 src/http.js          route(), dispatch(), HttpError, input converters (text, int, bool, hhmm, color, …)
 src/store.js         q() / one() / tx() on the current round's database, settings
 src/presenters.js    adding presenters, "manjkam" (willing students)
@@ -141,7 +141,7 @@ dark theme with violet / cyan gradients and glows (kept per browser).
 | Emaili | — | `GET /api/emails`, `PUT` / `DELETE /api/emails/:kind`, `POST /api/emails/render`, `GET /api/emails/export`, `GET /api/emails/eml`, `PUT /api/email-from`, `GET` / `PUT /api/email-signature`, `POST /api/email-signature/preview`; templates in `email_template` |
 | Dijaki | — | `student`, `student_lesson` (each student's timetable) |
 | SQL | — | admins only: `POST /api/sql` `{ sql, confirmed }`, `GET /api/sql/schema` (see SQL konzola) |
-| Nastavitve | Profesorji, Urnik header, Stanje list | rounds, database file, `setting` (incl. Discord), `period_time`, `class`, `teacher`, `day`, `stanje` |
+| Nastavitve | Profesorji, Urnik header, Stanje list | rounds (Nova runda wizard), database file, `setting` (incl. Discord), `period_time`, `class`, `teacher`, `day`, `stanje` |
 
 **Opravičevanje** and **Urnik profesorja**: ✕ at the end of a row hides it from view only, to copy the table without
 some rows (nothing is saved; the rows come back with **Prikaži skrite vrstice**, a reload or another choice above).
@@ -256,9 +256,17 @@ then; the real alert always goes by the real time.
 Each round (e.g. December 2026, Marec 2027) is its own database. The header's **Runda** picks it (kept per browser) and
 every request sends it as `X-Round`; without it the server uses the newest round.
 
-- **Ustvari novo rundo** copies everything from Nastavitve of the current round (settings, period times, stanja, teachers with e-mails, e-mail templates,
-  days, classes); classes start at the first stanje with no slots or presenters. "prenesi tudi dijake" also copies the
-  students (name, oddelek, razrednik) without timetables.
+- **Nova runda …** opens a wizard (`public/js/pages/roundwizard.js`): 1 name, the round to copy from (`source`, default the
+  current one) and the content language · 2 Začetek / Konec, Monday–Friday days listed with ticks (untick holidays) ·
+  3 what to copy (`GET /api/rounds/:id/summary` gives the counts and class codes) · 4 review → `POST /api/rounds`
+  `{ name, source, language, start, end, days, teachers, templates, discord, classes: true | [codes], students }`, then
+  the new round opens with links to the next steps (Dijaki import, RUR import, Dnevi in ure, Profesorji).
+  Always copied: settings (limits, language, …), period times, stanja; `discord_last_sent` never. Optional: teachers with
+  e-mails, e-mail templates + signature + sender, Discord webhook + time, classes (start at the first stanje, no slots or
+  presenters), students (name, oddelek, razrednik, no timetables; without teachers the razrednik is left empty).
+  `days` replaces the source's days (labels generated, `setting.start_date` / `end_date` = the period). The old body
+  `{ name, students }` still copies everything from the current round, its days included. No existing round changes,
+  so there is no backup; a failed creation removes the new file.
 - Deleting a round keeps its database in `data/backups/runda-…-izbrisana-*.db`.
 - **Prenesi kopijo baze / Uvozi bazo** work on the current round. An imported file is checked (SQLite, integrity, tables of
   this app), migrated, and the current database is saved to `data/backups/` first. Each database knows its round
