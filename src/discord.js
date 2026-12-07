@@ -39,6 +39,44 @@ export function checkWebhook(v) {
 // The URL is a secret (anyone with it can post to the channel): pages only see the webhook id and the token's end
 const hint = url => { const m = url && url.match(WEBHOOK_RE); return m ? `…/webhooks/${m[1]}/…${m[2].slice(-4)}` : null; };
 
+// Where the webhook posts, for Nastavitve (instead of the secret URL). Discord's GET on the webhook URL gives its name and
+// the server / channel ids, not their names: a webhook can't read those (that needs a bot). The server's name comes from
+// its public widget when the server has it enabled (Server Settings → Widget); channel follower webhooks also carry
+// source_guild / source_channel names. The answer is cached per URL (10 min, an error 1 min).
+const INFO_TTL = 10 * 60 * 1000, INFO_ERR_TTL = 60 * 1000;
+const infoCache = new Map();
+async function getJson(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': 'predstavitve-discord' }, signal: AbortSignal.timeout(8000) });
+  return { status: res.status, data: res.ok ? await res.json() : null };
+}
+async function fetchInfo(url) {
+  const { status, data: w } = await getJson(url);
+  if (!w) throw new Error(T('Discord je vrnil {status}', { status }) + (status === 401 || status === 404 ? T(' (webhook ne obstaja več ali URL ni pravi)') : ''));
+  const info = {
+    name: w.name || null,
+    guild_id: w.guild_id || null,
+    guild_name: w.source_guild?.name || null,
+    channel_id: w.channel_id || null,
+    channel_name: w.source_channel?.name || null,
+  };
+  if (info.guild_id && !info.guild_name) {   // widget.json: 403 when the server has the widget off
+    const g = await getJson(`https://discord.com/api/v10/guilds/${info.guild_id}/widget.json`).catch(() => ({}));
+    info.guild_name = g.data?.name || null;
+  }
+  info.channel_url = info.guild_id && info.channel_id ? `https://discord.com/channels/${info.guild_id}/${info.channel_id}` : null;
+  return info;
+}
+export async function webhookInfo(url = webhookUrl()) {
+  if (!url) return { set: false };
+  const hit = infoCache.get(url);
+  if (hit && Date.now() < hit.until) return hit.info;
+  let info, ttl = INFO_TTL;
+  try { info = { set: true, ...(await fetchInfo(url)) }; }
+  catch (e) { info = { set: true, error: e.name === 'TimeoutError' ? T('Discord se ni odzval') : e.message }; ttl = INFO_ERR_TTL; }
+  infoCache.set(url, { info, until: Date.now() + ttl });
+  return info;
+}
+
 // What Nastavitve shows
 export function discordConfig() {
   const own = getSetting('discord_webhook'), env = envUrl(), url = webhookUrl();
@@ -57,6 +95,7 @@ export function saveDiscordConfig(body) {
     const url = checkWebhook(body.url);
     if (url && STAGING) throw new HttpError(400, T('Na stagingu se webhook nastavi samo s spremenljivko DISCORD_WEBHOOK_URL (Portainer → stack)'));
     setSetting('discord_webhook', url);
+    infoCache.clear();
   }
   if ('time' in body) setSetting('discord_time', hhmm('Čas pošiljanja')(body.time));
   return discordConfig();

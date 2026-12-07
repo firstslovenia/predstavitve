@@ -6,7 +6,7 @@ import { backupCurrent, createRound, roundSummary, currentDb, currentRound, dele
 import { dayRange, relabelDays, schoolDays, setSetting, shortDate, validDate } from '../days.js';
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
-import { alertList, checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendAlertTest, sendDay, webhookUrl } from '../discord.js';
+import { alertList, checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendAlertTest, sendDay, webhookInfo, webhookUrl } from '../discord.js';
 import { COMMIT, STAGING, localNow, simNow } from '../config.js';
 import { currentUser } from '../auth.js';
 
@@ -232,6 +232,9 @@ route('DELETE', '/api/stanja/:label', ({ label }) => { q('DELETE FROM stanje WHE
 // ---- Discord (daily message with the day's presentations, src/discord.js) ----
 route('GET', '/api/discord', () => ({ ...discordConfig(), days: daysWithDates() }));
 route('PUT', '/api/discord', (_, body) => saveDiscordConfig(body));
+// Where the webhook in use posts (webhook name, server, channel; src/discord.js webhookInfo), loaded separately so the
+// page doesn't wait for Discord
+route('GET', '/api/discord/webhook', () => webhookInfo());
 // Test: post a day's presentations now (day_id, default today; a day without presentations says so). The URL in the
 // body, if given, is tried without saving it.
 // The day's slots compared with v.sync.si (what the daily message will say), nothing is posted; ?day_id=, default today

@@ -232,7 +232,11 @@ The webhook URL is `setting.discord_webhook` (per round, copied to a new round) 
 `DISCORD_WEBHOOK_URL` environment variable (docker-compose passes it from a Portainer stack variable). On staging
 (`STAGING=1`) only the environment variable is used (Nastavitve can't set one there, a stored one is ignored and can only
 be removed), so an imported production database never posts to the real channel; staging messages say `[STAGING]`. Only
-`https://discord.com/api/webhooks/…` URLs are accepted, and pages see just the end of it (`GET /api/discord`).
+`https://discord.com/api/webhooks/…` URLs are accepted, and pages see just the end of it (`GET /api/discord`). Instead of the URL,
+Nastavitve shows where it posts (`GET /api/discord/webhook`, `webhookInfo` in `src/discord.js`, cached 10 min per URL): the
+webhook's name, the server and the channel. A webhook only gets their ids from Discord; the server's name comes from its
+public widget (`/guilds/:id/widget.json`, only when the server has Widget enabled), the channel is a link
+`https://discord.com/channels/<guild>/<channel>` (a channel follower webhook also carries both names).
 **Pošlji test zdaj** (`POST /api/discord/test`, `{ day_id, url }`) posts a chosen day right away, marked as a test; a URL
 typed in the field is tried without saving it. `PUT /api/discord` saves `{ url, time }`.
 

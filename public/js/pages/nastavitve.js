@@ -281,9 +281,25 @@ export default async function pageNastavitve(root) {
     const today = now(meta.simulated).toLocaleDateString('sv-SE');   // local YYYY-MM-DD (simulated on staging with ?time=)
     const day = el('select', {}, el('option', { value: '' }, T('danes')),
       discord.days.map(d => el('option', { value: d.id }, d.label + (d.iso === today ? T(' (danes)') : ''))));
-    const current = discord.source === 'nastavitve' ? T('nastavljen tukaj ({hint})', { hint: discord.hint })
-      : discord.source === 'env' ? T('iz okolja, spremenljivka DISCORD_WEBHOOK_URL ({hint})', { hint: discord.hint })
+    const current = discord.source === 'nastavitve' ? T('nastavljen tukaj')
+      : discord.source === 'env' ? T('iz okolja, spremenljivka DISCORD_WEBHOOK_URL')
       : discord.staging ? T('ni nastavljen v okolju — staging ne pošilja sporočil') : T('ni nastavljen — sporočila se ne pošiljajo');
+    // Where it posts (server, channel, webhook name), asked from Discord after the page is shown
+    const target = el('p', { class: 'muted' }, T('Preverjam pri Discordu …'));
+    if (discord.source) get('/api/discord/webhook').then(w => {
+      if (w.error) return target.replaceChildren(T('⚠️ Podatkov o webhooku ni bilo mogoče dobiti: {error}', { error: w.error }));
+      const named = (name, id) => name ? el('b', {}, name) : el('span', { title: T('Discord imena ne pove') }, T('id {id}', { id }));
+      target.classList.remove('muted');
+      target.replaceChildren(el('span', {}, T('Pošilja na: '),
+        T('strežnik '), named(w.guild_name, w.guild_id), ' · ',
+        T('kanal '), w.channel_name ? el('b', {}, '#' + w.channel_name) : named(null, w.channel_id),
+        w.channel_url ? [' (', el('a', { href: w.channel_url, target: '_blank', rel: 'noopener' }, T('odpri v Discordu')), ')'] : '',
+        w.name ? [' · ', T('ime webhooka '), el('b', {}, w.name)] : '',
+        (!w.guild_name || !w.channel_name) ? el('div', {}, el('small', { class: 'muted' },
+          T('Webhook od Discorda dobi le id-je, ne imen. ') +
+          (!w.guild_name ? T('Ime strežnika se pokaže, če ima strežnik vklopljen Widget (Nastavitve strežnika → Widget). ') : '') +
+          (!w.channel_name ? T('Kanal odpre povezava »odpri v Discordu«.') : ''))) : ''));
+    }).catch(() => target.replaceChildren(T('⚠️ Podatkov o webhooku ni bilo mogoče dobiti.')));
     const saveUrl = async v => { await api('PUT', '/api/discord', { url: v }); reload(); };
     return [
       el('h2', {}, 'Discord'),
@@ -291,9 +307,10 @@ export default async function pageNastavitve(root) {
         T('Nepotrjene (stanje ni Potrjeno ali Opravljeno) so oranžne in označene ⚠️ NEPOTRJENO. Na dan brez predstavitev se ne pošlje nič. ') +
         T('Pred pošiljanjem se ure preverijo z v.sync.si: sporočilo našteje, kje se ne ujemajo (odpadla ura, druga učilnica, predmet, učitelj ali čas ure).')),
       el('p', {}, el('small', {}, T('Webhook naredi v Discordu: Nastavitve kanala → Integracije → Webhooki → Nov webhook → Kopiraj URL. ') +
-        T('URL je skrivnost (kdor ga ima, lahko piše v kanal), zato je tu prikazan le njegov konec. Velja za to rundo in se prenese v novo rundo; ') +
+        T('URL je skrivnost (kdor ga ima, lahko piše v kanal), zato je tu prikazan le strežnik in kanal, kamor pošilja. Velja za to rundo in se prenese v novo rundo; ') +
         T('če ni vpisan, se uporabi spremenljivka DISCORD_WEBHOOK_URL (Portainer → stack → Environment variables).'))),
-      el('p', {}, 'Webhook: ', el('b', {}, current), discord.last_sent ? T(' · nazadnje poslano {0}', { 0: discord.last_sent.split('-').reverse().map(Number).join('. ') }) : ''),
+      el('p', {}, 'Webhook: ', el('b', { title: discord.hint || '' }, current), discord.last_sent ? T(' · nazadnje poslano {0}', { 0: discord.last_sent.split('-').reverse().map(Number).join('. ') }) : ''),
+      discord.source && target,
       discord.staging && el('p', {}, el('small', {},
         T('🚧 Staging: sporočila gredo samo na webhook iz spremenljivke DISCORD_WEBHOOK_URL v staging stacku (Portainer → stack → ') +
         T('Environment variables), npr. v ločen testni kanal, in so označena [STAGING]. Webhook, shranjen v bazi, se tu nikoli ne uporabi.'),
