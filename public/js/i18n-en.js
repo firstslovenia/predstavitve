@@ -738,6 +738,11 @@ export default {
   'Razredne ure vseh oddelkov (in ure izbranih predmetov) na dnevih predstavitev vpiše v prve prazne opcije': 'Writes the class hours of all classes (and the periods of the ticked subjects) on the presentation days into the first empty options',
 
   // Predlagaj razpored (Termini, pages/plan.js)
+  'nato čim prejšnja alternativa (primarna in alternativa 1 ne staneta nič, potem vsaka dvakrat več), ': 'then the earliest alternative possible (the primary option and alternative 1 cost nothing, then each costs twice as much), ',
+  'Primarna opcija in alternativa 1 ne staneta nič, alternativa 2 stane 1, vsaka naslednja dvakrat več (3 → 2, 4 → 4, 5 → 8 …)': 'The primary option and alternative 1 cost nothing, alternative 2 costs 1, each next one twice as much (3 → 2, 4 → 4, 5 → 8 …)',
+  'Kazen za pozne alternative: {n}': 'Penalty for late alternatives: {n}',
+  ' (oddelki: {0})': ' (classes: {0})',
+  'Kazen za pozno alternativo': 'Penalty for a late alternative',
   'Predlagaj razpored': 'Suggest a schedule',
   'Za vsak oddelek izbere eno od vpisanih opcij (dan + ura) in predavatelje iz urnikov dijakov. Pravila po pomembnosti: ': 'Picks one of the entered options (day + period) for every class and its presenters from the students\' timetables. Rules by importance: ',
   '1) največ ena predstavitev na uro, 2) vsaj en dijak z J = 1 in manjkam (prosta ura šteje kot J = 1), ': '1) at most one presentation per period, 2) at least one student with J = 1 and "absent" (a free period counts as J = 1), ',

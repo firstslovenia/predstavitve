@@ -410,5 +410,6 @@ html[data-theme="aurora"] .subnav a { border-left: 0; padding: 4px 12px; }
 .plan-sum { margin: 6px 0; padding-left: 1.2em; }
 .plan-sum .ok { color: var(--willing); }
 .plan .bad, .plan-sum .bad { color: var(--del); font-weight: 600; }
-.plan-sum .warn { color: var(--orange); font-weight: 600; }
+.plan .warn, .plan-sum .warn { color: var(--orange); font-weight: 600; }
 .plan-locked { opacity: .65; }
+.plan td small.warn { color: inherit; font-weight: 700; }

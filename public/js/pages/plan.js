@@ -17,6 +17,7 @@ export function planPanel(onApplied) {
     el('p', {}, T('Za vsak oddelek izbere eno od vpisanih opcij (dan + ura) in predavatelje iz urnikov dijakov. Pravila po pomembnosti: ') +
       T('1) največ ena predstavitev na uro, 2) vsaj en dijak z J = 1 in manjkam (prosta ura šteje kot J = 1), ') +
       T('3) vsaj 2 predavatelja, kadar jih je ob tej uri dovolj, 4) čim manj čakanja pred poukom / po njem brez predstavitve, ') +
+      T('nato čim prejšnja alternativa (primarna in alternativa 1 ne staneta nič, potem vsaka dvakrat več), ') +
       T('5) čim manj predavateljev, ki zamudijo pouk. Nič se ne shrani, dokler predloga ne uporabiš.')),
     el('div', { class: 'controls' },
       el('label', {}, T('Predavateljev na predstavitev'),
@@ -53,6 +54,8 @@ export function planPanel(onApplied) {
       r.target > 1 && el('li', { class: t.single ? 'warn' : 'ok' }, t.single ? P(t.single, '{n} predstavitev s samo enim možnim predavateljem|{n} predstavitvi s samo enim možnim predavateljem|{n} predstavitve s samo enim možnim predavateljem|{n} predstavitev s samo enim možnim predavateljem') : T('✓ Povsod vsaj 2 predavatelja')),
       el('li', {}, T('Čakanje dijakov (ure brez pouka in predstavitve): {n}', { n: t.wait })),
       el('li', {}, T('Predavatelji med poukom: {n}', { n: t.lesson })),
+      el('li', { title: T('Primarna opcija in alternativa 1 ne staneta nič, alternativa 2 stane 1, vsaka naslednja dvakrat več (3 → 2, 4 → 4, 5 → 8 …)') },
+        T('Kazen za pozne alternative: {n}', { n: t.alt }) + (t.alt ? T(' (oddelki: {0})', { 0: r.classes.filter(c => c.alt_cost).map(c => `${c.code} +${c.alt_cost}`).join(', ') }) : '')),
       el('li', {}, T('Oddelkov v predlogu: {free}, nespremenjenih potrjenih: {fixed}, sprememb: {changed}', t)));
 
     const presCell = c => el('td', {}, c.presenters.length ? c.presenters.map((p, i) => [i ? ', ' : '',
@@ -62,7 +65,8 @@ export function planPanel(onApplied) {
       el('th', {}, c.code),
       el('td', {}, c.stanje || ''),
       el('td', {}, optText(c.current), el('br'), el('small', {}, slotText(c.current))),
-      el('td', { class: c.locked ? '' : c.option_changed ? 'c-yellow' : '' }, c.locked ? T('ostane (potrjeno)') : optText(c.proposed), el('br'),
+      el('td', { class: c.locked ? '' : c.option_changed ? 'c-yellow' : '' }, c.locked ? T('ostane (potrjeno)') : optText(c.proposed),
+        c.alt_cost ? el('small', { class: 'warn', title: T('Kazen za pozno alternativo') }, ` +${c.alt_cost}`) : '', el('br'),
         el('small', {}, slotText(c.proposed)), c.clash_with.length ? el('span', { class: 'clash-label' }, T('⚠ hkrati z {0}', { 0: c.clash_with.join(', ') })) : ''),
       el('td', { class: 'num' }, c.willing_at_hour),
       el('td', {}, c.current_presenters.join(', ')),

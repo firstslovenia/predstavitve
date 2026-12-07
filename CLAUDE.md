@@ -383,8 +383,10 @@ from what is entered: the classes' options (day + period) and the students' time
 1 at most one presentation per hour · 2 every presentation has at least one such student · 3 at least 2 presenters (an
 hour with only one such student counts as worse) · 4 least waiting: hours a presenter is at school with neither a lesson
 nor a presentation, compared with their day without presentations (before the first / after the last lesson adds, a free
-hour between lessons used for a presentation removes) · 5 fewest presenters missing a lesson · then the primary option,
-then the current choice. **Predavateljev na predstavitev** (default 2, at most Največ predavateljev) caps the presenters
+hour between lessons used for a presentation removes) · 5 fewest presenters missing a lesson · plus the earliest
+alternative (`altCost`: primarna and alternativa 1 cost 0, alternativa n ≥ 2 costs 2^(n−2), `W.alt` per unit, so
+alternativa 2–3 cost less than an hour of waiting and from 6 on more; rules 1–3 always win; shown as "Kazen za pozne
+alternative" and `+N` per class) · then the current choice. **Predavateljev na predstavitev** (default 2, at most Največ predavateljev) caps the presenters
 picked per presentation (best first: least added waiting, a free hour, fewest presentations so far). Classes whose stanje
 is potrjeno / opravljeno keep their slot and presenters (they still take their hour) unless **Premakni tudi potrjene**;
 classes with no option with a day and period are left out. Search: hill climbing (single moves, then chains of up to 3

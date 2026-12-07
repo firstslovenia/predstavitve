@@ -11,7 +11,10 @@
 //      day without presentations (an hour before the first / after the last lesson adds waiting, a free hour between
 //      lessons used for a presentation removes it)                     (W.wait per hour)
 //   5. fewest presenters missing a lesson (presenting in a free hour is best) (W.lesson per presenter)
-//   and, last, the primary option before the alternatives, and the current choice when all else is equal.
+//   + the earliest alternative: primarna (0) and alternativa 1 cost nothing, alternativa n ≥ 2 costs 2^(n-2) units
+//      (altCost; W.alt per unit): alternativa 2 or 3 costs less than an hour of waiting, from alternativa 6 on more;
+//      the three rules above stay stronger than any alternative cost
+//   and, last, the current choice when all else is equal.
 // Classes whose stanje is potrjeno / opravljeno keep their slot and presenters (unless moveConfirmed); they still take
 // their hour and their presenters' time. Search: hill climbing (one class at a time, then chains of moves of up to 3
 // classes) from several seeded starts (the first a largest matching of classes to hours, so the fewest clashes
@@ -23,7 +26,9 @@ import { backupCurrent } from './rounds.js';
 import { q, settings, tx } from './store.js';
 import { T } from './i18n.js';
 
-const W = { clash: 1e7, none: 1e5, single: 1e4, wait: 100, lesson: 1, option: 0.01, change: 0.001 };
+const W = { clash: 1e9, none: 1e7, single: 1e6, wait: 100, alt: 10, lesson: 1, change: 0.001 };
+// Cost of choosing option n (0 = primarna): the first two are free, then it doubles with every later alternative
+export const altCost = n => (n < 2 ? 0 : 2 ** (n - 2));
 const TIME_LIMIT = 2500, MAX_STARTS = 300;
 
 const hourKey = (day, period) => `${day}:${period}`;
@@ -130,14 +135,14 @@ function evaluate(ctx, fixed, free, choice, detail = false) {
   }
 
   // Score
-  const s = { clash: 0, none: 0, single: 0, wait: 0, lesson: 0, option: 0, change: 0 };
+  const s = { clash: 0, none: 0, single: 0, wait: 0, alt: 0, lesson: 0, change: 0 };
   for (const list of byHour.values()) s.clash += list.length - 1;
   for (const p of pres) {
     if (p.fixed) continue;
     if (!p.presenters.length) s.none++;
     else if (p.presenters.length === 1 && ctx.target > 1) s.single++;
     for (const n of p.presenters) if (isLesson(at(n, p.o.day_id, p.o.period))) s.lesson++;
-    s.option += p.o.option_no;
+    s.alt += altCost(p.o.option_no);
     if (p.o.option_no !== p.c.chosen_option) s.change++;
   }
   for (const [name, m] of busy) for (const [day, mask] of m) {
@@ -300,6 +305,7 @@ export function makePlan(opts = {}) {
       current: slotOut(current), proposed: slotOut(o),
       moved: !current || current.day_id !== o.day_id || current.period !== o.period,
       option_changed: c.chosen_option !== o.option_no,
+      alt_cost: p.fixed ? 0 : altCost(o.option_no),
       current_presenters: c.presenters, presenters,
       presenters_changed: !p.fixed && JSON.stringify(c.presenters) !== JSON.stringify(p.presenters),
       willing_at_hour: (ctx.willingAt.get(k) || []).length,
