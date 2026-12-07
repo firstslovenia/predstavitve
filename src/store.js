@@ -36,9 +36,13 @@ export function settings() {
 // Fills option.teacher; returns the names that were added.
 export function addMissingTeachers(options) {
   const added = [];
-  for (const o of options) if (!o.teacher && /[a-zA-Z]/.test(o.apiTeacher)) {
-    if (q('INSERT INTO teacher(name) VALUES ($1) ON CONFLICT DO NOTHING RETURNING name', [o.apiTeacher]).length) added.push(o.apiTeacher);
-    o.teacher = o.apiTeacher;
+  for (const o of options) {
+    // A lesson without a teacher has apiTeacher null / undefined: /[a-z]/.test(null) tests the text "null" and used to
+    // insert a teacher with name NULL (SQLite lets a TEXT PRIMARY KEY be NULL), one per such lesson.
+    const name = typeof o.apiTeacher === 'string' ? o.apiTeacher.trim() : '';
+    if (o.teacher || !/\p{L}/u.test(name)) continue;
+    if (q('INSERT INTO teacher(name) VALUES ($1) ON CONFLICT DO NOTHING RETURNING name', [name]).length) added.push(name);
+    o.teacher = one('SELECT name FROM teacher WHERE lower(trim(name)) = lower($1)', [name])?.name ?? name;
   }
   return added;
 }

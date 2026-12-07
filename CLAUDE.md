@@ -73,14 +73,15 @@ public/js/pages/*.js one module per page
   `{profesor}`, `{od}`, `{do}`, `{tabela}` in both languages. Console logs stay Slovenian.
 
 ## Database changes
-- Change `db/schema.sql` and bump `PRAGMA user_version` (now 11).
+- Change `db/schema.sql` and bump `PRAGMA user_version` (now 12).
 - Version history (`DATA_STEPS`): 2 Jaka / Opravičilo move to the timetable hour · 3 per-hour group choice ·
   4 stanje colours · 5 stanje opravljeno, period times · 6 round_info; "vse ure opravičene" becomes excused presentation
   hours · 7 checklist ticks (`teacher_check`) · 8 teacher e-mails, e-mail templates (`email_template`) · 9 option comments (`slot_option.comment`),
   sent '!' alerts (`discord_alert`) · 10 `day.date` (from the old label), period `setting.start_date` / `end_date`,
-  generated labels, date / time columns in the views · 11 per-student default flags per subject (`student_default`).
+  generated labels, date / time columns in the views · 11 per-student default flags per subject (`student_default`) · 12 `teacher.name` NOT NULL; teachers with name NULL are
+  dropped (`COPY_WHERE`: an import bug added one per lesson without a teacher).
 - Generic migration (`src/db.js`): old tables are renamed, the schema is recreated, matching columns are copied
-  (each table is emptied first, so schema default rows don't clash). Data that must be transformed goes in
+  (each table is emptied first, so schema default rows don't clash; `COPY_WHERE` leaves out rows that must not survive). Data that must be transformed goes in
   `DATA_STEPS[newVersion]`, which runs when migrating from an older version. A backup goes to `data/backups/` first.
 - Existing production databases must keep working: test the migration on a copy of an older `.db`.
 - Files in `data/`: `predstavitve.db` (first round), `runda-N.db`, `rounds.json`, `backups/`. A new database is created

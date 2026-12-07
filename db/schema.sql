@@ -3,7 +3,7 @@
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 11;
+PRAGMA user_version = 12;
 
 -- Which round this database belongs to (one row). Checked when a .db file is imported into a round.
 CREATE TABLE round_info (
@@ -26,7 +26,7 @@ INSERT INTO setting(key, value) VALUES
 
 -- Sheet "Profesorji": list of teachers (unique — the sheet highlighted duplicates).
 CREATE TABLE teacher (
-  name TEXT PRIMARY KEY CHECK (trim(name) <> ''),
+  name TEXT PRIMARY KEY NOT NULL CHECK (trim(name) <> ''),   -- NOT NULL: SQLite allows NULL in a TEXT PRIMARY KEY
   email TEXT CHECK (email IS NULL OR email LIKE '_%@_%')   -- To: of the e-mails (Emaili); optional
 );
 CREATE UNIQUE INDEX teacher_name_ci ON teacher (lower(trim(name)));

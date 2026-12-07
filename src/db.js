@@ -62,6 +62,10 @@ const DATA_STEPS = {
   10: conn => fillDayDates(conn, realNow().slice(0, 10)),
 };
 
+// Rows left out when a table is copied by the migration. v12: teachers with name NULL (an import bug added one for every
+// lesson without a teacher; nothing can point to them, so dropping them is safe).
+const COPY_WHERE = { teacher: 'name IS NOT NULL' };
+
 const version = conn => conn.prepare('PRAGMA user_version').get().user_version;
 const columns = (conn, t) => conn.prepare(`PRAGMA table_info("${t}")`).all().map(c => c.name);
 
@@ -84,7 +88,7 @@ export function migrate(conn) {
       const old = new Set(oldCols(t));
       const common = columns(conn, t).filter(c => old.has(c)).map(c => `"${c}"`).join(', ');
       conn.exec(`DELETE FROM "${t}"`);   // the schema's default rows (settings, period times) give way to the old data
-      conn.exec(`INSERT INTO "${t}"(${common}) SELECT ${common} FROM "old__${t}"`);
+      conn.exec(`INSERT INTO "${t}"(${common}) SELECT ${common} FROM "old__${t}"${COPY_WHERE[t] ? ` WHERE ${COPY_WHERE[t]}` : ''}`);
     }
     for (const [v, step] of Object.entries(DATA_STEPS)) if (from < Number(v)) step(conn, oldCols);
     for (const t of oldTables) conn.exec(`DROP TABLE "old__${t}"`);
