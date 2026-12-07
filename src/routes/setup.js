@@ -2,13 +2,14 @@
 import { FileResponse, HttpError, bool, color, email, hhmm, int, required, route, updateSql } from '../http.js';
 import { SETTINGS, contentLang, inContentLang, one, q, settings, teacherNames, tx } from '../store.js';
 import { LANGS, T } from '../i18n.js';
-import { backupCurrent, createRound, roundSummary, currentDb, currentRound, deleteRound, exportCurrent, importCurrent, listRounds, renameRound } from '../rounds.js';
+import { backupCurrent, backupFile, createRound, roundSummary, currentDb, currentRound, deleteRound, exportCurrent, importCurrent, listBackups, listRounds, renameRound, restoreBackup } from '../rounds.js';
 import { dayRange, relabelDays, schoolDays, setSetting, shortDate, validDate } from '../days.js';
 import { periodTimes } from '../vsync.js';
 import { passedSlots } from './reports.js';
 import { alertList, checkWebhook, daysWithDates, discordConfig, previewCheck, saveDiscordConfig, sendAlertTest, sendDay, webhookInfo, webhookUrl } from '../discord.js';
 import { COMMIT, STAGING, localNow, simNow } from '../config.js';
 import { currentUser } from '../auth.js';
+import { readFileSync } from 'node:fs';
 
 // Everything the pages need for their dropdowns and headers
 route('GET', '/api/meta', () => ({
@@ -78,6 +79,12 @@ route('DELETE', '/api/rounds/:id', ({ id }) => deleteRound(id));
 // ---- the current round's database file ----
 route('GET', '/api/db/export', () => { const f = exportCurrent(); return new FileResponse(f.buffer, f.filename); });
 route('POST', '/api/db/import', (_, body, query) => importCurrent(body, query.get('confirm') === '1'), { raw: true });
+
+// ---- backups in data/backups/ (admins only): list, download, restore into the current round ----
+route('GET', '/api/backups', () => listBackups(), { admin: true });
+route('GET', '/api/backups/:name', ({ name }) => new FileResponse(readFileSync(backupFile(name)), name), { admin: true });
+// { confirmed }: needed for a copy of another round (else 409 { confirm }); the current database is backed up first
+route('POST', '/api/backups/:name/restore', ({ name }, body) => restoreBackup(name, bool(body.confirmed)), { admin: true });
 
 // ---- limits: can't go below what is already in use ----
 const IN_USE = {

@@ -2,7 +2,7 @@
 // new ones runda-N.db); rounds.json lists them. A request works on one round, chosen by the X-Round header.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { BACKUP_DIR, DATA_DIR, DB_PATH, ROUNDS_FILE, rel, slug, sqlPath, stamp } from './config.js';
 import { createEmpty, openDatabase, prepareImport, setRoundInfo } from './db.js';
@@ -183,7 +183,7 @@ export function exportCurrent() {
 
 // Replace the current round's database with an uploaded .db file. It is checked and migrated first; a file from
 // another round (or an older one without that information) needs confirmed = true. The old database goes to data/backups/.
-export function importCurrent(buffer, confirmed) {
+export function importCurrent(buffer, confirmed, what = 'pred-uvozom') {
   if (buffer.length < 100 || buffer.subarray(0, 16).toString('latin1') !== 'SQLite format 3\0') throw new HttpError(400, T('To ni SQLite baza (.db)'));
   const round = currentRound(), file = fileOf(round), tmp = file + '.import-tmp';
   removeDbFiles(tmp);
@@ -201,13 +201,49 @@ export function importCurrent(buffer, confirmed) {
       ? T('Ta datoteka je iz runde "{from}", ti pa uvažaš v rundo "{round}".', { from: result.from.name, round: round.name })
       : T('Ni znano, iz katere runde je ta datoteka (starejša kopija). Uvažaš v rundo "{round}".', { round: round.name }), { confirm: true });
   }
-  mkdirSync(BACKUP_DIR, { recursive: true });
-  const backup = path.join(BACKUP_DIR, `${path.basename(file, '.db')}-pred-uvozom-${stamp()}.db`);
-  snapshot(backup);
+  const backup = backupCurrent(what);
   conns.get(round.id).close();
   try {
     for (const f of [file + '-wal', file + '-shm']) rmSync(f, { force: true });
     renameSync(tmp, file);
   } finally { open(round); }   // reopen even if the swap failed, so the app keeps working; the file now belongs to this round
-  return { counts: result.counts, backup: rel(backup) };
+  return { counts: result.counts, backup };
+}
+
+// ---- backups (data/backups/): list, download, restore (admin only, see src/routes/setup.js) ----
+const BACKUP_NAME = /^[A-Za-z0-9_-][A-Za-z0-9._-]*\.db$/;
+
+// Every .db file in data/backups/, newest first: { name, size, mtime, round (name of the round whose file it copies, or
+// null), current (copy of the current round's file), deleted (copy of a deleted round) }
+export function listBackups() {
+  if (!existsSync(BACKUP_DIR)) return [];
+  const cur = currentRound();
+  return readdirSync(BACKUP_DIR, { withFileTypes: true })
+    .filter(d => d.isFile() && BACKUP_NAME.test(d.name))
+    .map(d => {
+      const st = lstatSync(path.join(BACKUP_DIR, d.name));
+      const deleted = d.name.includes('-izbrisana-');
+      const r = deleted ? null : rounds.find(x => d.name.startsWith(path.basename(x.file, '.db') + '-'));
+      return { name: d.name, size: st.size, mtime: st.mtime.toISOString(), round: r?.name || null, current: r === cur, deleted };
+    })
+    .sort((a, b) => b.mtime.localeCompare(a.mtime) || b.name.localeCompare(a.name));
+}
+
+// Path of a backup by its file name; anything else (paths, "..", links, other files) is refused
+export function backupFile(name) {
+  name = String(name ?? '');
+  if (!BACKUP_NAME.test(name) || path.basename(name) !== name) throw new HttpError(400, T('Neveljavno ime kopije'));
+  const file = path.join(BACKUP_DIR, name);
+  if (path.dirname(path.resolve(file)) !== path.resolve(BACKUP_DIR)) throw new HttpError(400, T('Neveljavno ime kopije'));
+  let st;
+  try { st = lstatSync(file); } catch { throw new HttpError(404, T('Kopija ne obstaja')); }
+  if (!st.isFile()) throw new HttpError(404, T('Kopija ne obstaja'));
+  return file;
+}
+
+// Put a backup back as the current round's database: the same checks, migration and swap as an import (a copy of another
+// round, or an old one without round_info, needs confirmed); the current database is saved as …-pred-restorom-*.db first.
+// The backup file itself is not changed.
+export function restoreBackup(name, confirmed) {
+  return { ...importCurrent(readFileSync(backupFile(name)), confirmed, 'pred-restorom'), restored: name };
 }

@@ -26,8 +26,9 @@ export default async function pageNastavitve(root) {
   const reload = async () => { await loadMeta(); pageNastavitve(root); };
   const sub = subpage();
   const load = (on, url) => (on === sub ? get(url) : null);   // only what the open sub-page shows
-  const [rounds, classes, sig, discord, alerts] = await Promise.all([load('splosno', '/api/rounds'), load('oddelki', '/api/classes'),
-    load('podpis', '/api/email-signature'), load('discord', '/api/discord'), load('discord', '/api/discord/alerts')]);
+  const [rounds, classes, sig, discord, alerts, backups] = await Promise.all([load('splosno', '/api/rounds'), load('oddelki', '/api/classes'),
+    load('podpis', '/api/email-signature'), load('discord', '/api/discord'), load('discord', '/api/discord/alerts'),
+    meta.admin ? load('splosno', '/api/backups') : null]);
   const addForm = (label, onAdd) => {
     const i = el('input');
     return el('div', { class: 'controls' }, el('label', {}, label, i), el('button', { onclick: async () => { await onAdd(i.value); reload(); } }, T('Dodaj')));
@@ -88,6 +89,45 @@ export default async function pageNastavitve(root) {
       el('button', { onclick: importDb }, T('Uvozi'))),
     dbMsg,
   ];
+  };
+
+  // ---- backups in data/backups/ (admins only): download or restore one into the current round ----
+  const backupsSection = () => {
+    if (!meta.admin || !backups) return [];
+    const showAll = pref('backups.all', '') === '1';
+    const shown = showAll ? backups : backups.filter(b => b.current);
+    const size = n => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`);
+    const restore = async b => {
+      if (!confirm(T('Obnovim rundo "{round}" iz kopije {name}?\nVsi trenutni podatki te runde bodo zamenjani s podatki iz kopije.\nTrenutna baza se prej shrani v data/backups/ (…-pred-restorom-…).', { round: meta.round.name, name: b.name }))) return;
+      toast(T('Obnavljam bazo …'));
+      const url = `/api/backups/${enc(b.name)}/restore`;
+      const send = confirmed => request(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ confirmed }) });
+      let res = await send(false), data = await res.json().catch(() => ({}));
+      if (res.status === 409 && data.confirm) {
+        if (!confirm(T('{error}\n\nSi res prepričan, da želiš s to kopijo zamenjati vse podatke runde "{name}"?', { error: data.error, name: meta.round.name }))) { toast(T('Obnova preklicana')); return; }
+        res = await send(true); data = await res.json().catch(() => ({}));
+      }
+      if (!res.ok) { toast(data.error || T('Napaka {status}', { status: res.status }), true); return; }
+      sessionStorage.setItem('db.report', T('✓ Obnovljeno iz {name}: {class} oddelkov, {student} dijakov, {presenter} predavateljev, {teacher} profesorjev.\nPrejšnja baza je shranjena v {backup}', { name: data.restored, class: data.counts.class, student: data.counts.student, presenter: data.counts.presenter, teacher: data.counts.teacher, backup: data.backup }));
+      toast(T('Baza obnovljena')); reload();
+    };
+    return [
+      el('h2', {}, T('Varnostne kopije')),
+      el('p', {}, T('Aplikacija sama shrani kopijo baze pred vsako večjo spremembo (migracija, uvoz, uvoz RUR, SQL, sprememba dni, obnova). ') +
+        T('Obnovi zamenja podatke trenutne runde s kopijo; trenutna baza se prej shrani kot nova kopija, zato je obnovo mogoče razveljaviti.')),
+      el('div', { class: 'controls' }, el('label', { class: 'inline' }, checkbox(showAll, v => { setPref('backups.all', v ? '1' : ''); reload(); }), T('Pokaži kopije vseh rund'))),
+      shown.length
+        ? el('table', {}, el('thead', {}, el('tr', {}, [T('Kopija'), T('Runda'), T('Ustvarjena'), T('Velikost'), ''].map(h => el('th', {}, h)))),
+          el('tbody', {}, shown.map(b => el('tr', {},
+            el('td', {}, el('code', {}, b.name)),
+            el('td', {}, b.deleted ? T('izbrisana runda') : b.round || '—'),
+            el('td', {}, new Date(b.mtime).toLocaleString(LOCALE)),
+            el('td', {}, size(b.size)),
+            el('td', {},
+              el('a', { href: `/api/backups/${enc(b.name)}?round=${meta.round.id}`, download: b.name }, el('button', { type: 'button' }, T('Prenesi'))), ' ',
+              el('button', { onclick: () => restore(b) }, T('Obnovi')))))))
+        : el('p', {}, el('em', {}, showAll ? T('Ni varnostnih kopij.') : T('Ta runda še nima varnostnih kopij.'))),
+    ];
   };
 
   // ---- limits and period times ----
@@ -467,7 +507,7 @@ export default async function pageNastavitve(root) {
   ];
 
   const content = {
-    splosno: () => [...roundsSection(), ...languageSection(), ...dbSection()],
+    splosno: () => [...roundsSection(), ...languageSection(), ...dbSection(), ...backupsSection()],
     cas: () => [...daysSection(), ...limitsSection()],
     oddelki: () => [...classesSection(), ...stanjaSection()],
     profesorji: teachersSection,

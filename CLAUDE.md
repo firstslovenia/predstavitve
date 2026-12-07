@@ -274,6 +274,13 @@ every request sends it as `X-Round`; without it the server uses the newest round
   `{ name, students }` still copies everything from the current round, its days included. No existing round changes,
   so there is no backup; a failed creation removes the new file.
 - Deleting a round keeps its database in `data/backups/runda-…-izbrisana-*.db`.
+- **Varnostne kopije** (Nastavitve → Runde in baza, admins only, `{ admin: true }` routes): `GET /api/backups` lists every
+  `.db` in `data/backups/` (name, size, mtime, which round's file it copies, `current`, `deleted`); the page shows the
+  current round's, or all with **Pokaži kopije vseh rund** (`pref.backups.all`). `GET /api/backups/:name` downloads one;
+  **Obnovi** = `POST /api/backups/:name/restore` `{ confirmed }` → `restoreBackup` (`src/rounds.js`): the same checks,
+  migration and WAL-safe swap as Uvozi bazo (`importCurrent`, incl. the 409 confirm for another round's / an old copy),
+  the current database saved first as `…-pred-restorom-*.db` (so a restore can be undone); the backup file is not changed.
+  Names must match `[A-Za-z0-9._-]+.db` inside `data/backups/` (no paths, no links).
 - **Prenesi kopijo baze / Uvozi bazo** work on the current round. An imported file is checked (SQLite, integrity, tables of
   this app), migrated, and the current database is saved to `data/backups/` first. Each database knows its round
   (`round_info`): a file from another round, or an older one without that, needs a second confirmation.

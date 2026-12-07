@@ -200,4 +200,6 @@ export default {
   'Podatki so se od predogleda spremenili — ustvari predlog znova.': 'The data changed since the preview — create the suggestion again.',
   'Najprej ustvari predlog': 'Create a suggestion first',
   'Neveljaven predlog ({code}) — ustvari ga znova.': 'Invalid suggestion ({code}) — create it again.',
+  'Neveljavno ime kopije': 'Invalid backup name',
+  'Kopija ne obstaja': 'The backup does not exist',
 };
