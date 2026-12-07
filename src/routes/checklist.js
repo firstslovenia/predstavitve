@@ -18,7 +18,7 @@ const CATEGORIES = {
     FROM v_presenter WHERE profesor IS NOT NULL AND day_id IS NOT NULL AND period IS NOT NULL
       AND subject_at_hour IS NOT '/' AND profesor IS NOT class_teacher ORDER BY day_sort, period, name`,
 };
-const category = c => { if (!(c in CATEGORIES)) throw new HttpError(400, `Neznana kategorija: ${c}`); return c; };
+const category = c => { if (!(c in CATEGORIES)) throw new HttpError(400, T('Neznana kategorija: {c}', { c })); return c; };
 
 // { predstavitve: [{ teacher, checked, items: [{ class_code, day_label, period, subject, student, student_class }] }], razredniki, ure }
 route('GET', '/api/checklist', () => {

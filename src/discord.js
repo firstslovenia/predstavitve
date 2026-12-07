@@ -11,37 +11,70 @@
 import { STAGING, localNow, realNow } from './config.js';
 import { HttpError, hhmm } from './http.js';
 import { inRound, listRounds } from './rounds.js';
-import { one, q } from './store.js';
+import { inContentLang, putSetting, q, setting } from './store.js';
+import { P, T } from './i18n.js';
 import { checkDay } from './timetablecheck.js';
-import { labelToIso } from './vsync.js';
 
 export const DEFAULT_TIME = '07:00';
 const WINDOW_MIN = 180;            // a server (re)started up to 3 h after the time still sends that morning's message
 const RETRY_MS = 10 * 60 * 1000;   // after a failed send, try again in 10 minutes
 const WEBHOOK_RE = /^https:\/\/(?:(?:ptb|canary)\.)?discord(?:app)?\.com\/api(?:\/v\d+)?\/webhooks\/(\d+)\/([\w-]+)$/;
 
-const getSetting = key => one('SELECT value FROM setting WHERE key = $1', [key])?.value ?? null;
-function setSetting(key, value) {
-  if (value === null || value === '') q('DELETE FROM setting WHERE key = $1', [key]);
-  else q('INSERT INTO setting(key, value) VALUES ($1, $2) ON CONFLICT(key) DO UPDATE SET value = excluded.value', [key, value]);
-}
 
 const envUrl = () => (process.env.DISCORD_WEBHOOK_URL || '').trim() || null;
 // Staging: only the environment's webhook (its own test channel), never the one stored in an imported database
-export const webhookUrl = () => STAGING ? envUrl() : getSetting('discord_webhook') || envUrl();
-export const sendTime = () => getSetting('discord_time') || DEFAULT_TIME;
+export const webhookUrl = () => STAGING ? envUrl() : setting('discord_webhook') || envUrl();
+export const sendTime = () => setting('discord_time') || DEFAULT_TIME;
 
 export function checkWebhook(v) {
   const s = String(v ?? '').trim();
-  if (s && !WEBHOOK_RE.test(s)) throw new HttpError(400, 'To ni Discord webhook URL (https://discord.com/api/webhooks/…)');
+  if (s && !WEBHOOK_RE.test(s)) throw new HttpError(400, T('To ni Discord webhook URL (https://discord.com/api/webhooks/…)'));
   return s || null;
 }
 // The URL is a secret (anyone with it can post to the channel): pages only see the webhook id and the token's end
 const hint = url => { const m = url && url.match(WEBHOOK_RE); return m ? `…/webhooks/${m[1]}/…${m[2].slice(-4)}` : null; };
 
+// Where the webhook posts, for Nastavitve (instead of the secret URL). Discord's GET on the webhook URL gives its name and
+// the server / channel ids, not their names: a webhook can't read those (that needs a bot). The server's name comes from
+// its public widget when the server has it enabled (Server Settings → Widget); channel follower webhooks also carry
+// source_guild / source_channel names. The answer is cached per URL (10 min, an error 1 min).
+const INFO_TTL = 10 * 60 * 1000, INFO_ERR_TTL = 60 * 1000;
+const infoCache = new Map();
+async function getJson(url) {
+  const res = await fetch(url, { headers: { 'User-Agent': 'predstavitve-discord' }, signal: AbortSignal.timeout(8000) });
+  return { status: res.status, data: res.ok ? await res.json() : null };
+}
+async function fetchInfo(url) {
+  const { status, data: w } = await getJson(url);
+  if (!w) throw new Error(T('Discord je vrnil {status}', { status }) + (status === 401 || status === 404 ? T(' (webhook ne obstaja več ali URL ni pravi)') : ''));
+  const info = {
+    name: w.name || null,
+    guild_id: w.guild_id || null,
+    guild_name: w.source_guild?.name || null,
+    channel_id: w.channel_id || null,
+    channel_name: w.source_channel?.name || null,
+  };
+  if (info.guild_id && !info.guild_name) {   // widget.json: 403 when the server has the widget off
+    const g = await getJson(`https://discord.com/api/v10/guilds/${info.guild_id}/widget.json`).catch(() => ({}));
+    info.guild_name = g.data?.name || null;
+  }
+  info.channel_url = info.guild_id && info.channel_id ? `https://discord.com/channels/${info.guild_id}/${info.channel_id}` : null;
+  return info;
+}
+export async function webhookInfo(url = webhookUrl()) {
+  if (!url) return { set: false };
+  const hit = infoCache.get(url);
+  if (hit && Date.now() < hit.until) return hit.info;
+  let info, ttl = INFO_TTL;
+  try { info = { set: true, ...(await fetchInfo(url)) }; }
+  catch (e) { info = { set: true, error: e.name === 'TimeoutError' ? T('Discord se ni odzval') : e.message }; ttl = INFO_ERR_TTL; }
+  infoCache.set(url, { info, until: Date.now() + ttl });
+  return info;
+}
+
 // What Nastavitve shows
 export function discordConfig() {
-  const own = getSetting('discord_webhook'), env = envUrl(), url = webhookUrl();
+  const own = setting('discord_webhook'), env = envUrl(), url = webhookUrl();
   return {
     hint: hint(url),
     source: !url ? null : STAGING || !own ? 'env' : 'nastavitve',
@@ -49,22 +82,22 @@ export function discordConfig() {
     staging: STAGING,
     ignored: STAGING && !!own,   // staging: a webhook from an imported database, never used
     time: sendTime(),
-    last_sent: getSetting('discord_last_sent'),
+    last_sent: setting('discord_last_sent'),
   };
 }
 export function saveDiscordConfig(body) {
   if ('url' in body) {
     const url = checkWebhook(body.url);
-    if (url && STAGING) throw new HttpError(400, 'Na stagingu se webhook nastavi samo s spremenljivko DISCORD_WEBHOOK_URL (Portainer → stack)');
-    setSetting('discord_webhook', url);
+    if (url && STAGING) throw new HttpError(400, T('Na stagingu se webhook nastavi samo s spremenljivko DISCORD_WEBHOOK_URL (Portainer → stack)'));
+    putSetting('discord_webhook', url);
+    infoCache.clear();
   }
-  if ('time' in body) setSetting('discord_time', hhmm('Čas pošiljanja')(body.time));
+  if ('time' in body) putSetting('discord_time', hhmm('Čas pošiljanja')(body.time));
   return discordConfig();
 }
 
-// The round's days with their dates
-export const daysWithDates = (today = localNow().slice(0, 10)) =>
-  q('SELECT id, label FROM day ORDER BY sort_order, id').map(d => ({ ...d, iso: labelToIso(d.label, today) }));
+// The round's days with their dates (iso = date, kept for the pages)
+export const daysWithDates = () => q('SELECT id, label, date FROM day ORDER BY sort_order, id').map(d => ({ ...d, iso: d.date }));
 
 // Presentations whose chosen slot is on the given day, with presenters
 export function presentationsOn(dayId) {
@@ -91,12 +124,12 @@ const GREEN = 0x2ecc71, ORANGE = 0xe67e22, RED = 0xe74c3c;
 
 function presenterLine(p) {
   const who = `${esc(p.name)}${p.student_class ? ` (${esc(p.student_class)})` : ''}`;
-  const state = p.subject_at_hour === '/' ? '✅ prosta ura'
-    : p.opravicilo === 1 ? '✅ opravičen'
-    : p.jaka === 1 ? '🟡 verjetno lahko, še brez opravičila'
-    : p.jaka === 0 ? '🔴 profesor ni obveščen'
-    : '❔ ni podatka';
-  const lesson = p.subject_at_hour && p.subject_at_hour !== '/' ? ` · ima ${esc(p.subject_at_hour)}` : '';
+  const state = p.subject_at_hour === '/' ? T('✅ prosta ura')
+    : p.opravicilo === 1 ? T('✅ opravičen')
+    : p.jaka === 1 ? T('🟡 verjetno lahko, še brez opravičila')
+    : p.jaka === 0 ? T('🔴 profesor ni obveščen')
+    : T('❔ ni podatka');
+  const lesson = p.subject_at_hour && p.subject_at_hour !== '/' ? T(' · ima {subject}', { subject: esc(p.subject_at_hour) }) : '';
   return `• ${who} — ${state}${lesson}`;
 }
 
@@ -104,21 +137,21 @@ function presenterLine(p) {
 function embedOf(c, issues, checked) {
   const confirmed = c.confirmed || c.done;
   const t = c.time?.start_time && c.time?.end_time ? ` (${c.time.start_time}–${c.time.end_time})` : '';
-  const where = [c.room && `učilnica ${esc(c.room)}`, c.subject && esc(c.subject), c.teacher && `pri ${esc(c.teacher)}`].filter(Boolean).join(' · ');
+  const where = [c.room && T('učilnica {room}', { room: esc(c.room) }), c.subject && esc(c.subject), c.teacher && T('pri {teacher}', { teacher: esc(c.teacher) })].filter(Boolean).join(' · ');
   const lines = [
-    confirmed ? `✅ Potrjeno${c.stanje ? ` · ${esc(c.stanje)}` : ''}`
-      : `⚠️ **NEPOTRJENO**${c.stanje ? ` · stanje: ${esc(c.stanje)}` : ' · brez stanja'}`,
+    confirmed ? T('✅ Potrjeno') + (c.stanje ? ` · ${esc(c.stanje)}` : '')
+      : T('⚠️ **NEPOTRJENO**') + (c.stanje ? T(' · stanje: {stanje}', { stanje: esc(c.stanje) }) : T(' · brez stanja')),
     where && `📍 ${where}`,
     c.comment && commentText(c.comment) && `${isAlert(c.comment) ? '❗' : '💬'} ${esc(commentText(c.comment))}`,
     '',
-    c.presenters.length ? `👥 **Predvideni dijaki (${c.presenters.length})**` : '👥 Ni predvidenih dijakov',
+    c.presenters.length ? T('👥 **Predvideni dijaki ({n})**', { n: c.presenters.length }) : T('👥 Ni predvidenih dijakov'),
     ...c.presenters.map(presenterLine),
-    c.presenters.length ? `Status: ${esc(c.status)}` : null,
-    ...(issues?.length ? ['', '🔎 **Ne ujema se z v.sync.si**', ...issues.map(i => `• ${esc(i)}`)] : []),
+    c.presenters.length ? T('Status: {status}', { status: esc(T(c.status)) }) : null,
+    ...(issues?.length ? ['', T('🔎 **Ne ujema se z v.sync.si**'), ...issues.map(i => `• ${esc(i)}`)] : []),
   ].filter(l => l !== null && l !== false && l !== undefined);
   return {
-    title: (`${confirmed ? '' : '⚠️ '}${c.period}. ura${t} · ${c.code}${confirmed ? '' : ' — nepotrjeno'}` +
-      (issues?.length ? ` · 🔴 ${issues.join('; ')}` : checked ? ' · ✅ ujema se z v.sync.si' : '')).slice(0, 256),
+    title: (`${confirmed ? '' : '⚠️ '}${T('{period}. ura', { period: c.period })}${t} · ${c.code}${confirmed ? '' : T(' — nepotrjeno')}` +
+      (issues?.length ? ` · 🔴 ${issues.join('; ')}` : checked ? T(' · ✅ ujema se z v.sync.si') : '')).slice(0, 256),
     description: lines.join('\n').slice(0, 4000),
     color: issues?.length ? RED : confirmed ? GREEN : ORANGE,   // red: doesn't match v.sync.si
   };
@@ -128,21 +161,21 @@ function embedOf(c, issues, checked) {
 // check = checkDay()'s result (or undefined: no v.sync.si line)
 function checkLines(check) {
   if (!check) return [];
-  if (check.error) return [`🔎 v.sync.si: preverjanje ni uspelo (${esc(check.error)})`];
+  if (check.error) return [T('🔎 v.sync.si: preverjanje ni uspelo ({error})', { error: esc(check.error) })];
   const n = check.issues.size;
   return [
-    n ? `🔎 v.sync.si: **${n} ${n === 1 ? 'predstavitev se ne ujema' : n === 2 ? 'predstavitvi se ne ujemata' : n <= 4 ? 'predstavitve se ne ujemajo' : 'predstavitev se ne ujema'}** z urnikom ⚠️`
-      : '🔎 v.sync.si: vse ure se ujemajo z urnikom ✅',
-    ...(check.times.length ? ['⏰ Časi ur na v.sync.si so drugačni kot v Nastavitvah:', ...check.times.map(t => `• ${esc(t)}`)] : []),
+    n ? P(n, '🔎 v.sync.si: **{n} predstavitev se ne ujema** z urnikom ⚠️|🔎 v.sync.si: **{n} predstavitvi se ne ujemata** z urnikom ⚠️|🔎 v.sync.si: **{n} predstavitve se ne ujemajo** z urnikom ⚠️|🔎 v.sync.si: **{n} predstavitev se ne ujema** z urnikom ⚠️')
+      : T('🔎 v.sync.si: vse ure se ujemajo z urnikom ✅'),
+    ...(check.times.length ? [T('⏰ Časi ur na v.sync.si so drugačni kot v Nastavitvah:'), ...check.times.map(t => `• ${esc(t)}`)] : []),
   ];
 }
 
 export function buildMessages(dayLabel, list, { test = false, check } = {}) {
   const unconfirmed = list.filter(c => !(c.confirmed || c.done)).length;
-  const head = `${STAGING ? '🚧 **[STAGING]** ' : ''}${test ? '🧪 *Testno sporočilo*\n' : ''}📅 **Predstavitve — ${esc(dayLabel)}**`;
-  if (!list.length) return [{ content: `${head}\nTa dan ni načrtovanih predstavitev.`, embeds: [] }];
-  const summary = `${list.length} ${list.length === 1 ? 'predstavitev' : list.length === 2 ? 'predstavitvi' : list.length <= 4 ? 'predstavitve' : 'predstavitev'}` +
-    (unconfirmed ? `, od tega **${unconfirmed} nepotrjen${unconfirmed === 1 ? 'a' : unconfirmed === 2 ? 'i' : unconfirmed <= 4 ? 'e' : 'ih'}** ⚠️` : ', vse potrjene ✅');
+  const head = `${STAGING ? '🚧 **[STAGING]** ' : ''}${test ? T('🧪 *Testno sporočilo*') + '\n' : ''}` + T('📅 **Predstavitve — {day}**', { day: esc(dayLabel) });
+  if (!list.length) return [{ content: `${head}\n` + T('Ta dan ni načrtovanih predstavitev.'), embeds: [] }];
+  const summary = P(list.length, '{n} predstavitev|{n} predstavitvi|{n} predstavitve|{n} predstavitev') +
+    (unconfirmed ? P(unconfirmed, ', od tega **{n} nepotrjena** ⚠️|, od tega **{n} nepotrjeni** ⚠️|, od tega **{n} nepotrjene** ⚠️|, od tega **{n} nepotrjenih** ⚠️') : T(', vse potrjene ✅'));
   const embeds = list.map(c => embedOf(c, check?.issues?.get(c.code), !!check && !check.error));
   const out = [];
   let cur = { content: [head, summary, ...checkLines(check)].join('\n').slice(0, 2000), embeds: [] }, size = 0;
@@ -170,18 +203,19 @@ async function post(url, message) {
       continue;
     }
     const body = await res.text().catch(() => '');
-    throw new Error(`Discord je vrnil ${res.status}${res.status === 401 || res.status === 404 ? ' (webhook ne obstaja več ali URL ni pravi)' : ''}${body ? ': ' + body.slice(0, 200) : ''}`);
+    throw new Error(T('Discord je vrnil {status}', { status: res.status }) + (res.status === 401 || res.status === 404 ? T(' (webhook ne obstaja več ali URL ni pravi)') : '') + (body ? ': ' + body.slice(0, 200) : ''));
   }
 }
 
 // Post the presentations of a day of the current round; returns { day, presentations, unconfirmed, messages }
 export async function sendDay(day, { test = false, url = webhookUrl() } = {}) {
-  if (!url) throw new HttpError(400, 'Discord webhook ni nastavljen (Nastavitve → Discord ali DISCORD_WEBHOOK_URL)');
+  if (!url) throw new HttpError(400, T('Discord webhook ni nastavljen (Nastavitve → Discord ali DISCORD_WEBHOOK_URL)'));
   const list = presentationsOn(day.id);
-  const check = await checkDay(day, list);
-  const messages = buildMessages(day.label, list, { test, check });
+  // the message is written in the round's content language (Nastavitve → Runde in baza)
+  const check = await inContentLang(() => checkDay(day, list));
+  const messages = inContentLang(() => buildMessages(day.label, list, { test, check }));
   try { for (const m of messages) await post(url, m); }
-  catch (e) { throw new HttpError(502, e.name === 'TimeoutError' ? 'Discord se ni odzval' : e.message); }
+  catch (e) { throw new HttpError(502, e.name === 'TimeoutError' ? T('Discord se ni odzval') : e.message); }
   return { day: day.label, presentations: list.length, unconfirmed: list.filter(c => !(c.confirmed || c.done)).length, messages: messages.length, vsync: checkSummary(check) };
 }
 
@@ -206,7 +240,7 @@ const fromMin = m => new Date(m * 60000).toISOString().slice(0, 16);
 export function alertList(now = localNow()) {
   const n = toMin(now), sent = new Map(q('SELECT key, sent_at FROM discord_alert').map(r => [r.key, r.sent_at]));
   const out = [];
-  for (const d of daysWithDates(now.slice(0, 10))) {
+  for (const d of daysWithDates()) {
     if (!d.iso) continue;
     for (const c of presentationsOn(d.id)) {
       if (!isAlert(c.comment) || !c.time?.start_time) continue;
@@ -220,10 +254,10 @@ export function alertList(now = localNow()) {
 
 export function alertMessage(a, { test = false } = {}) {
   const t = a.time?.end_time ? `${a.time.start_time}–${a.time.end_time}` : a.time.start_time;
-  const when = a.starts_in > 0 ? `Čez ${a.starts_in} min` : a.starts_in === 0 ? 'Zdaj' : `Pred ${-a.starts_in} min`;
+  const when = a.starts_in > 0 ? T('Čez {n} min', { n: a.starts_in }) : a.starts_in === 0 ? T('Zdaj') : T('Pred {n} min', { n: -a.starts_in });
   return {
-    content: [`${STAGING ? '🚧 **[STAGING]** ' : ''}${test ? '🧪 *Testno opozorilo*' : ''}`.trim() || null,
-      `❗ **${when}: ${esc(a.code)}, ${esc(a.day_label)}, ${a.period}. ura (${t})**`,
+    content: [`${STAGING ? '🚧 **[STAGING]** ' : ''}${test ? T('🧪 *Testno opozorilo*') : ''}`.trim() || null,
+      `❗ **${when}: ${esc(a.code)}, ${esc(a.day_label)}, ${T('{period}. ura', { period: a.period })} (${t})**`,
       `❗ ${esc(commentText(a.comment))}`].filter(Boolean).join('\n').slice(0, 2000),
     embeds: [embedOf(a)],
   };
@@ -231,9 +265,9 @@ export function alertMessage(a, { test = false } = {}) {
 
 // Post one alert now, marked as a test (the Nastavitve button); nothing is recorded
 export async function sendAlertTest(a, url = webhookUrl()) {
-  if (!url) throw new HttpError(400, 'Discord webhook ni nastavljen (Nastavitve → Discord ali DISCORD_WEBHOOK_URL)');
-  try { await post(url, alertMessage(a, { test: true })); }
-  catch (e) { throw new HttpError(502, e.name === 'TimeoutError' ? 'Discord se ni odzval' : e.message); }
+  if (!url) throw new HttpError(400, T('Discord webhook ni nastavljen (Nastavitve → Discord ali DISCORD_WEBHOOK_URL)'));
+  try { await post(url, inContentLang(() => alertMessage(a, { test: true }))); }
+  catch (e) { throw new HttpError(502, e.name === 'TimeoutError' ? T('Discord se ni odzval') : e.message); }
 }
 
 const alertFailedAt = new Map();   // round id → time of the last failed alert
@@ -243,7 +277,7 @@ async function alertTick(roundId) {
   for (const a of alertList(realNow())) {
     if (!a.due || a.sent_at) continue;
     try {
-      await post(url, alertMessage(a));
+      await post(url, inContentLang(() => alertMessage(a)));
       q('INSERT INTO discord_alert(key, sent_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [a.key, realNow()]);
       console.log(`Discord: opozorilo ${a.code} ${a.date} ${a.period}. ura (runda ${roundId})`);
     } catch (e) {
@@ -266,15 +300,15 @@ async function tick(roundId) {
 }
 async function dailyTick(roundId) {
   const now = realNow(), today = now.slice(0, 10), late = minutes(now.slice(11)) - minutes(sendTime());
-  if (late < 0 || late > WINDOW_MIN || getSetting('discord_last_sent') === today) return;
+  if (late < 0 || late > WINDOW_MIN || setting('discord_last_sent') === today) return;
   const url = webhookUrl();
   if (!url || Date.now() - (failedAt.get(roundId) || 0) < RETRY_MS) return;
-  const days = daysWithDates(today).filter(d => d.iso === today);
+  const days = daysWithDates().filter(d => d.iso === today);
   const list = days.flatMap(d => presentationsOn(d.id));
-  if (!list.length) { setSetting('discord_last_sent', today); return; }   // nothing today: post nothing
+  if (!list.length) { putSetting('discord_last_sent', today); return; }   // nothing today: post nothing
   try {
     for (const d of days) if (presentationsOn(d.id).length) await sendDay(d, { url });
-    setSetting('discord_last_sent', today);
+    putSetting('discord_last_sent', today);
     failedAt.delete(roundId);
     console.log(`Discord: poslane predstavitve za ${today} (runda ${roundId})`);
   } catch (e) {

@@ -2,7 +2,7 @@
 import { route } from '../http.js';
 import { q } from '../store.js';
 import { localNow } from '../config.js';
-import { labelToIso } from '../vsync.js';
+import { T } from '../i18n.js';
 
 // Sheet "Urnik": which class presents when
 route('GET', '/api/schedule', () =>
@@ -73,34 +73,28 @@ export function missingExcuses(by = 'profesor') {
   const byRazrednik = by === 'razrednik';
   const col = byRazrednik ? 'razrednik' : 'profesor';
   // By razrednik each student also says which lesson they miss and with whom
+  // "(G1A, SREDA 3. ura, MAT pri X)" / English "(G1A, WEDNESDAY period 3, MAT with X)": the words in the page's language
+  const [before, after] = T('{p}. ura').split('{p}');
   const lesson = byRazrednik
-    ? `|| COALESCE(', ' || subject_at_hour, '') || COALESCE(' pri ' || profesor, '')` : '';
+    ? `|| COALESCE(', ' || subject_at_hour, '') || COALESCE($3 || profesor, '')` : '';
   return q(`SELECT ${col} AS teacher, count(*) AS n,
-                   group_concat(name || ' (' || class_code || ', ' || COALESCE(day_label, '?') || ' '
-                     || COALESCE(CAST(period AS TEXT), '?') || '. ura' ${lesson} || ')', char(10) ORDER BY day_sort, period, name) AS students
+                   group_concat(name || ' (' || class_code || ', ' || COALESCE(day_label, '?') || ' ' || $1
+                     || COALESCE(CAST(period AS TEXT), '?') || $2 ${lesson} || ')', char(10) ORDER BY day_sort, period, name) AS students
             FROM v_presenter
             WHERE jaka = 1 AND opravicilo IS NOT 1 AND ${col} IS NOT NULL
-            GROUP BY ${col} ORDER BY ${col}`);
+            GROUP BY ${col} ORDER BY ${col}`, [before.toLowerCase(), after, ...(byRazrednik ? [T(' pri ')] : [])]);
 }
 route('GET', '/api/missing-excuses', (_, __, query) => missingExcuses(query.get('by') || 'profesor'));
 
-// Classes with a chosen slot whose day label has a date, with the period's times (server's local time)
+// Classes with a chosen slot on a dated day, with the period's times (server's local time)
 function datedSlots() {
-  const now = localNow(), today = now.slice(0, 10);
-  const times = new Map(q('SELECT period, start_time, end_time FROM period_time').map(t => [t.period, t]));
+  const now = localNow();
   const rows = q(`SELECT v.code, v.sort_order, v.day_label, v.day_sort, v.period, v.room, v.subject, v.teacher, v.comment, v.stanje,
-      v.n_presenters, v.status, COALESCE(s.done, 0) AS done,
+      v.n_presenters, v.status, COALESCE(s.done, 0) AS done, v.date, v.start_time, v.end_time,
       (SELECT group_concat(p.student_name, ', ') FROM presenter p WHERE p.class_code = v.code AND p.student_name IS NOT NULL) AS presenters
     FROM v_class v LEFT JOIN stanje s ON s.label = v.stanje
-    WHERE v.day_id IS NOT NULL AND v.period IS NOT NULL`);
-  const out = [];
-  for (const r of rows) {
-    const date = labelToIso(r.day_label, today);
-    if (!date) continue;   // a day label without a date
-    const t = times.get(r.period) || {};
-    out.push({ ...r, date, start_time: t.start_time || null, end_time: t.end_time || null });
-  }
-  return { now, rows: out.sort((a, b) => (a.date + (a.start_time || '')).localeCompare(b.date + (b.start_time || '')) || a.sort_order - b.sort_order) };
+    WHERE v.date IS NOT NULL AND v.period IS NOT NULL`);
+  return { now, rows: rows.sort((a, b) => (a.date + (a.start_time || '')).localeCompare(b.date + (b.start_time || '')) || a.sort_order - b.sort_order) };
 }
 
 // Minili termini: classes whose chosen slot has ended (day label's date + the period's end time)

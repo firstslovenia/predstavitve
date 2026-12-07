@@ -3,11 +3,13 @@
 import { randomUUID } from 'node:crypto';
 import { crc32 } from 'node:zlib';
 import { FileResponse, HttpError, route, text } from '../http.js';
-import { one, q } from '../store.js';
+import { contentLang, inContentLang, one, putSetting, q, setting } from '../store.js';
+import { T } from '../i18n.js';
 import { slug, stamp } from '../config.js';
 import { currentRound } from '../rounds.js';
 import { excuses, teacherSchedule } from './reports.js';
 import { htmlToText, sanitizeHtml } from '../sanitize.js';
+import { shortDate } from '../days.js';
 
 const INTRO = 'S septembrom so se ponovno začele priprave na tekmovanje FIRST Tech Challenge, sedaj pa bi radi v ekipo povabili nove člane.';
 const LENGTH = 'in bi trajale 10–15 min, skupaj z vprašanji in demonstracijo robota pa po dosedanjih izkušnjah okoli 20 min.';
@@ -26,6 +28,8 @@ ${INTRO} Na vas se obračam, ker bi nekateri člani ekipe med vašimi urami radi
 
 Predstavitve med vašimi urami:
 {tabela}
+
+Vljudno vas prosim, da mi termin potrdite z odgovorom na to sporočilo. Če potrditve ne prejmem, bodo dijaki na začetku ure vseeno stopili do vas in se z vami dogovorili.
 
 Lep pozdrav`,
   },
@@ -55,21 +59,60 @@ Dijaki, ki bi manjkali pri vaših urah:
 Lep pozdrav`,
   },
 };
-const kindOf = k => { if (!(k in KINDS)) throw new HttpError(400, `Neznana vrsta emaila: ${k}`); return k; };
+// The default subject / body when the round's content language (Nastavitve → Runde in baza) is English. The placeholders
+// stay the same ({profesor}, {od}, {do}, {tabela}).
+const EN_INTRO = 'In September we started preparing for the FIRST Tech Challenge competition again, and now we would like to invite new members to the team.';
+const EN_LENGTH = 'and would take 10–15 min, or about 20 min with questions and a robot demonstration, from our experience so far.';
+const EN_RETURN = 'Most presentations will take place at the start of the lesson, and the students will return to their lessons after the presentation (if there is any time left before the end of the lesson).';
+const EN_DEFAULTS = {
+  predstavitev: {
+    subject: 'FIRST Tech Challenge presentation during your lessons',
+    body: `Dear {profesor},
+
+${EN_INTRO} I am writing to you because some team members would like to present the activity during your lessons and invite 1st and 2nd year students to take part in the competition. The presentations would take place between {od} and {do} ${EN_LENGTH}
+
+Presentations during your lessons:
+{tabela}
+
+Kindly confirm the time by replying to this message. If I don't receive a confirmation, the students will still come to you at the start of the lesson and agree on it with you.
+
+Kind regards`,
+  },
+  razrednik: {
+    subject: 'Request to excuse students\' absence – FIRST Tech Challenge presentations',
+    body: `Dear {profesor},
+
+${EN_INTRO} I am writing to ask you to excuse the absence of the students listed in the table below. A separate request will also be sent to the teachers who teach them in each lesson. The presentations would take place between {od} and {do} (this week and next week) ${EN_LENGTH} ${EN_RETURN}
+
+{tabela}
+
+Kind regards`,
+  },
+  profesor: {
+    subject: 'Request to excuse students\' absence from your lesson – FIRST Tech Challenge presentations',
+    body: `Dear {profesor},
+
+${EN_INTRO} I am writing to ask you to excuse the absence of the students listed in the table below, who will be giving presentations in other classes instead of attending your lesson. The request has also been sent to their homeroom teachers. The presentations would take place between {od} and {do} (this week and next week) ${EN_LENGTH} ${EN_RETURN}
+
+Students who would miss your lessons:
+{tabela}
+
+Kind regards`,
+  },
+};
+const defaults = kind => (contentLang() === 'en' ? EN_DEFAULTS[kind] : KINDS[kind]);
+const kindOf = k => { if (!(k in KINDS)) throw new HttpError(400, T('Neznana vrsta emaila: {kind}', { kind: k })); return k; };
 
 function template(kind) {
   const row = one('SELECT subject, body FROM email_template WHERE kind = $1', [kind]);
-  const d = KINDS[kind];
-  return { kind, label: d.label, hint: d.hint, page: d.page, subject: row?.subject ?? d.subject, body: row?.body ?? d.body,
-    custom: !!row, default_subject: d.subject, default_body: d.body };
+  const d = KINDS[kind], def = defaults(kind);
+  return { kind, label: T(d.label), hint: T(d.hint), page: T(d.page), subject: row?.subject ?? def.subject, body: row?.body ?? def.body,
+    custom: !!row, default_subject: def.subject, default_body: def.body };
 }
 
-// {od} / {do}: the first and last day of the round (Nastavitve → Dnevi), "SREDA 2. 12." → "2. 12."
+// {od} / {do}: the first and last day of the round (Nastavitve → Dnevi) as "2. 12." (English: "2 Dec")
 function dateVars() {
-  const days = q('SELECT label FROM day ORDER BY sort_order, id').map(d => {
-    const m = d.label.match(/(\d{1,2})\.\s*(\d{1,2})\b/);
-    return m ? `${Number(m[1])}. ${Number(m[2])}.` : d.label;
-  });
+  const days = q('SELECT label, date FROM day ORDER BY sort_order, id').map(d => (d.date ? shortDate(d.date, contentLang()) : d.label));
   return { od: days[0] ?? '{od}', do: days.at(-1) ?? '{do}' };
 }
 
@@ -83,12 +126,12 @@ function periodText() {
   };
 }
 
-// The table of one teacher, as on the page that holds it: { head: [...], rows: [[...]] }
+// The table of one teacher, as on the page that holds it: { head: [...], rows: [[...]] }; the header in the round's content language
 function table(kind, teacher, ura = periodText()) {
   if (kind === 'predstavitev')
-    return { head: ['Oddelek', 'Dan', 'Ura', 'Predmet'],
+    return { head: inContentLang(() => [T('Oddelek'), T('Dan'), T('Ura'), T('Predmet')]),
       rows: teacherSchedule(teacher).map(r => [r.code, r.day_label, ura(r.period), r.subject]) };
-  return { head: ['Ime Priimek', 'Oddelek', 'Dan', 'Ura', 'Predmet'],
+  return { head: inContentLang(() => [T('Ime Priimek'), T('Oddelek'), T('Dan'), T('Ura'), T('Predmet')]),
     rows: excuses(kind === 'razrednik' ? 'Razrednik' : 'Profesor', teacher).map(r => [r.name, r.student_class, r.day_label, ura(r.period), r.subject_at_hour]) };
 }
 
@@ -116,7 +159,7 @@ const tableText = ({ head, rows }) => [head, ...rows].map(r => r.map(v => String
 
 // ---- signature (Nastavitve → Email podpis): HTML or plain text, stored as written in setting.email_signature ----
 const SIGNATURE_MAX = 500_000;   // characters (a small embedded logo fits)
-const signatureSource = () => one("SELECT value FROM setting WHERE key = 'email_signature'")?.value ?? '';
+const signatureSource = () => setting('email_signature') ?? '';
 // The cleaned signature: { source, html, text, removed } — html is always sanitized, whoever wrote the source
 function signature(source = signatureSource()) {
   const { html, removed } = sanitizeHtml(source);
@@ -203,8 +246,8 @@ function zip(files) {
 const mbox = messages => Buffer.from(messages.map(m =>
   `From - ${new Date().toUTCString()}\n${m.replace(/\r\n/g, '\n').replace(/^From /gm, '>From ')}\n`).join(''), 'utf8');
 
-const kindsParam = s => { const ks = (s || Object.keys(KINDS).join(',')).split(',').filter(Boolean).map(kindOf); if (!ks.length) throw new HttpError(400, 'Izberi vsaj eno vrsto emaila'); return ks; };
-const fromSetting = () => one("SELECT value FROM setting WHERE key = 'email_from'")?.value ?? '';
+const kindsParam = s => { const ks = (s || Object.keys(KINDS).join(',')).split(',').filter(Boolean).map(kindOf); if (!ks.length) throw new HttpError(400, T('Izberi vsaj eno vrsto emaila')); return ks; };
+const fromSetting = () => setting('email_from') ?? '';
 
 // All drafts of the chosen kinds (open = skip teachers ticked in the Checklist): [{ kind, teacher, name, data }]
 function drafts(kinds, onlyOpen) {
@@ -232,7 +275,7 @@ route('GET', '/api/emails', () => ({
 
 route('PUT', '/api/emails/:kind', ({ kind }, body) => {
   const subject = text(body.subject), b = text(body.body);
-  if (!subject || !b) throw new HttpError(400, 'Zadeva in besedilo ne smeta biti prazna');
+  if (!subject || !b) throw new HttpError(400, T('Zadeva in besedilo ne smeta biti prazna'));
   q(`INSERT INTO email_template(kind, subject, body) VALUES ($1, $2, $3)
      ON CONFLICT(kind) DO UPDATE SET subject = excluded.subject, body = excluded.body`, [kindOf(kind), subject, b]);
   return template(kind);
@@ -243,9 +286,8 @@ route('DELETE', '/api/emails/:kind', ({ kind }) => { q('DELETE FROM email_templa
 // Pošiljatelj (From) of the drafts, optional: "Ime Priimek <naslov@…>" or just the address
 route('PUT', '/api/email-from', (_, body) => {
   const from = text(body.from);
-  if (from && !sender(from)) throw new HttpError(400, 'Pošiljatelj: vpiši naslov, npr. Ime Priimek <ime.priimek@…>');
-  if (from) q("INSERT INTO setting(key, value) VALUES ('email_from', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [from]);
-  else q("DELETE FROM setting WHERE key = 'email_from'");
+  if (from && !sender(from)) throw new HttpError(400, T('Pošiljatelj: vpiši naslov, npr. Ime Priimek <ime.priimek@…>'));
+  putSetting('email_from', from);
   return { from: from ?? '' };
 });
 
@@ -253,15 +295,14 @@ route('PUT', '/api/email-from', (_, body) => {
 // cleans unsaved source. Only the sanitized html ever reaches a page or an e-mail.
 const signatureInput = v => {
   const s = String(v ?? '').replace(/\r\n?/g, '\n').trim();
-  if (s.length > SIGNATURE_MAX) throw new HttpError(400, `Podpis je predolg (največ ${SIGNATURE_MAX.toLocaleString('sl-SI')} znakov; sliko raje vstavi kot povezavo https namesto vdelane)`);
+  if (s.length > SIGNATURE_MAX) throw new HttpError(400, T('Podpis je predolg (največ {max} znakov; sliko raje vstavi kot povezavo https namesto vdelane)', { max: SIGNATURE_MAX }));
   return s;
 };
 route('GET', '/api/email-signature', () => signature());
 route('POST', '/api/email-signature/preview', (_, body) => signature(signatureInput(body.source)));
 route('PUT', '/api/email-signature', (_, body) => {
   const source = signatureInput(body.source);
-  if (source) q("INSERT INTO setting(key, value) VALUES ('email_signature', $1) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [source]);
-  else q("DELETE FROM setting WHERE key = 'email_signature'");
+  putSetting('email_signature', source);
   return signature(source);
 });
 
@@ -269,7 +310,7 @@ route('PUT', '/api/email-signature', (_, body) => {
 route('POST', '/api/emails/render', (_, body) => {
   const kind = kindOf(body.kind), teacher = text(body.teacher);
   const t = teacher && one('SELECT name, email FROM teacher WHERE name = $1', [teacher]);
-  if (!t) throw new HttpError(400, 'Izberi profesorja');
+  if (!t) throw new HttpError(400, T('Izberi profesorja'));
   const saved = template(kind), tbl = table(kind, t.name);
   const mail = fill({ subject: body.subject ?? saved.subject, body: body.body ?? saved.body }, t.name, tbl);
   return { to: t.email ?? '', ...mail, rows: tbl.rows.length };
@@ -278,7 +319,7 @@ route('POST', '/api/emails/render', (_, body) => {
 // Download: format = zip (one .eml per teacher and kind, in a folder per kind) | mbox; kinds = a,b; open = 1 skips ticked
 route('GET', '/api/emails/export', (_, __, query) => {
   const list = drafts(kindsParam(query.get('kinds')), query.get('open') === '1');
-  if (!list.length) throw new HttpError(400, 'Ni emailov za izvoz (ni profesorjev s tabelo ali pa so vsi odkljukani).');
+  if (!list.length) throw new HttpError(400, T('Ni emailov za izvoz (ni profesorjev s tabelo ali pa so vsi odkljukani).'));
   const base = `emaili-${slug(currentRound().name)}-${stamp()}`;
   return query.get('format') === 'mbox'
     ? new FileResponse(mbox(list.map(d => d.data)), `${base}.mbox`)
@@ -288,6 +329,6 @@ route('GET', '/api/emails/export', (_, __, query) => {
 // One teacher's draft as .eml
 route('GET', '/api/emails/eml', (_, __, query) => {
   const kind = kindOf(query.get('kind')), d = drafts([kind], false).find(x => x.teacher === query.get('teacher'));
-  if (!d) throw new HttpError(404, 'Ta profesor nima tabele za ta email');
+  if (!d) throw new HttpError(404, T('Ta profesor nima tabele za ta email'));
   return new FileResponse(Buffer.from(d.data, 'utf8'), `email-${kind}-${slug(d.teacher)}.eml`);
 });

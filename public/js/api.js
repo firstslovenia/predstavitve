@@ -1,5 +1,6 @@
 // Talking to the server, and values remembered in the browser
 import { toast } from './dom.js';
+import { T, lang } from './i18n.js';
 
 // Remembered between visits (localStorage)
 export const pref = (key, def) => localStorage.getItem('pref.' + key) ?? def;
@@ -31,12 +32,34 @@ export function clearSimTime() {
   history.replaceState(null, '', location.pathname + location.hash.split('?')[0]);
   location.reload();
 }
+// Staging only: ?admin=false (in the URL or after the hash, like time=) makes the server treat this tab as a non-admin
+// (X-Sim-Admin: false), to see the app as others do. Remembered in this tab; admin= with any other value or
+// "Nazaj na admina" ends it. Production's server ignores it.
+export function simNonAdmin() {
+  for (const p of [hashParams(), new URLSearchParams(location.search)]) {
+    if (!p.has('admin')) continue;
+    const on = /^(false|0|no)$/i.test(p.get('admin').trim());
+    if (on) sessionStorage.setItem('simNonAdmin', '1'); else sessionStorage.removeItem('simNonAdmin');
+    return on;
+  }
+  return sessionStorage.getItem('simNonAdmin') === '1';
+}
+export function clearSimNonAdmin() {
+  sessionStorage.removeItem('simNonAdmin');
+  const search = new URLSearchParams(location.search); search.delete('admin');
+  const [h, hq] = location.hash.split('?'), hp = new URLSearchParams(hq || ''); hp.delete('admin');
+  history.replaceState(null, '', location.pathname + (search.size ? '?' + search : '') + h + (hp.size ? '?' + hp : ''));
+  location.reload();
+}
+
 // "Now" for the pages: the simulated time when the server accepted one (meta.simulated), otherwise the real time
 export const now = (simulated = true) => (simulated && simTime() ? new Date(simTime()) : new Date());
 
-// Every request goes to the selected round (the server uses the newest when none / an unknown one is sent),
-// at the simulated time when the page has ?time=
-export const roundHeaders = () => ({ ...(pref('round', '') ? { 'X-Round': pref('round', '') } : {}), ...(simTime() ? { 'X-Sim-Now': simTime() } : {}) });
+// Every request goes to the selected round (the server uses the newest when none / an unknown one is sent), in the UI language (X-Lang:
+// the server's messages follow it),
+// at the simulated time when the page has ?time=, as a non-admin when it has ?admin=false
+export const roundHeaders = () => ({ ...(pref('round', '') ? { 'X-Round': pref('round', '') } : {}), ...(simTime() ? { 'X-Sim-Now': simTime() } : {}),
+  ...(simNonAdmin() ? { 'X-Sim-Admin': 'false' } : {}), 'X-Lang': lang });
 
 // Opened as https://user:password@host/ (e.g. staging behind Basic Auth), fetch() refuses relative URLs, since they would
 // inherit those credentials ("… is an url with embedded credentials"), and the address bar can't drop them. So requests
@@ -54,8 +77,8 @@ export async function api(method, url, body, { quiet = false } = {}) {
   const res = await request(url, { method, headers: body ? { 'Content-Type': 'application/json' } : {},
     body: body ? JSON.stringify(body) : undefined });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) { toast(data.error || `Napaka ${res.status}`, true); throw new Error(data.error); }
-  if (method !== 'GET' && !quiet) toast('Shranjeno');
+  if (!res.ok) { toast(data.error || T('Napaka {status}', { status: res.status }), true); throw new Error(data.error); }
+  if (method !== 'GET' && !quiet) toast(T('Shranjeno'));
   return data;
 }
 export const get = url => api('GET', url);

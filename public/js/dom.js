@@ -1,4 +1,5 @@
 // DOM helpers: el() builds elements, plus small form controls and the toast
+import { P, T } from './i18n.js';
 
 // el('td', { class: 'x', onclick: fn, checked: 1 }, child, [children], 'text') — null / false children and attributes are skipped
 export function el(tag, attrs = {}, ...children) {
@@ -34,7 +35,7 @@ export const legend = rows =>
 const FRAME_CSS = 'html,body{margin:0;background:#fff;color:#222;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.4}img{max-width:100%}';
 export function emailFrame(html, frame) {
   if (!frame) {
-    frame = el('iframe', { class: 'email-frame', title: 'Predogled emaila', sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox' });
+    frame = el('iframe', { class: 'email-frame', title: T('Predogled emaila'), sandbox: 'allow-same-origin allow-popups allow-popups-to-escape-sandbox' });
     const fit = () => { const d = frame.contentDocument; if (d?.body) frame.style.height = d.documentElement.scrollHeight + 'px'; };
     frame.addEventListener('load', () => { fit(); frame.contentDocument?.querySelectorAll('img').forEach(i => i.addEventListener('load', fit)); });
   }
@@ -67,20 +68,20 @@ export function hideableTable(headers, rows, empty) {
   const update = () => {
     const n = rows.length - tbody.children.length;
     restore.disabled = !n;
-    restore.textContent = n ? `Prikaži skrite vrstice (${n})` : 'Prikaži skrite vrstice';
+    restore.textContent = n ? T('Prikaži skrite vrstice ({n})', { n }) : T('Prikaži skrite vrstice');
   };
   for (const tr of rows)
     tr.append(el('td', { class: 'hide-cell' },
-      el('button', { type: 'button', class: 'del', title: 'Skrij vrstico (samo v pogledu, za kopiranje)', onclick: () => { tr.remove(); update(); } }, '✕')));
+      el('button', { type: 'button', class: 'del', title: T('Skrij vrstico (samo v pogledu, za kopiranje)'), onclick: () => { tr.remove(); update(); } }, '✕')));
   tbody.replaceChildren(...(rows.length ? rows : [empty]));
   const table = el('table', { class: 'hideable' },
-    el('thead', {}, el('tr', {}, headers.map(h => el('th', {}, h)), rows.length > 0 && el('th', { class: 'hide-cell', title: 'Skrij vrstico' }, ''))),
+    el('thead', {}, el('tr', {}, headers.map(h => el('th', {}, h)), rows.length > 0 && el('th', { class: 'hide-cell', title: T('Skrij vrstico') }, ''))),
     tbody);
   update();
   const toolbar = rows.length > 0 && el('div', { class: 'table-tools' },
-    el('button', { type: 'button', title: 'Kopira vidne vrstice z glavo, kot v Google Sheets (za email ali preglednico)', onclick: () => copyTable(table) }, 'Kopiraj tabelo'),
+    el('button', { type: 'button', title: T('Kopira vidne vrstice z glavo, kot v Google Sheets (za email ali preglednico)'), onclick: () => copyTable(table) }, T('Kopiraj tabelo')),
     restore,
-    el('small', {}, '✕ skrije vrstico samo v pogledu (za kopiranje), v bazi se nič ne spremeni. Kopiraš lahko tudi označene celice (Ctrl+C).'));
+    el('small', {}, T('✕ skrije vrstico samo v pogledu (za kopiranje), v bazi se nič ne spremeni. Kopiraš lahko tudi označene celice (Ctrl+C).')));
   return toolbar ? [toolbar, table] : [table];
 }
 
@@ -120,7 +121,7 @@ function selectedRows(table, ranges) {
   return rows.filter((_, i) => hit.has(i)).map(r => ({ head: r.head, cells: r.cells.slice(c0, c1 + 1).map(cellText) }));
 }
 
-const vrstic = n => `${n} ${n % 100 === 1 ? 'vrstica' : n % 100 === 2 ? 'vrstici' : [3, 4].includes(n % 100) ? 'vrstice' : 'vrstic'}`;
+const vrstic = n => P(n, '{n} vrstica|{n} vrstici|{n} vrstice|{n} vrstic');
 let pending = null;   // { html, text } that copyRich is copying, for the copy listener
 
 // HTML + plain text to the clipboard (execCommand works outside a secure context too; then the async Clipboard API).
@@ -144,7 +145,7 @@ async function copyTable(table) {
   const rows = tableRows(table).map(r => ({ head: r.head, cells: r.cells.map(cellText) }));
   const { html, text } = clipboardFormats(rows);
   const ok = await copyRich(html, text);
-  toast(ok ? `Tabela je kopirana (${vrstic(rows.length - 1)}).` : 'Kopiranje ni uspelo — označi celice in pritisni Ctrl+C.', !ok);
+  toast(ok ? T('Tabela je kopirana ({0}).', { 0: vrstic(rows.length - 1) }) : T('Kopiranje ni uspelo — označi celice in pritisni Ctrl+C.'), !ok);
 }
 
 // Ctrl+C / Kopiraj tabelo. A selection inside one hideable table copies only the selected cells (as above). A selection
@@ -187,3 +188,16 @@ document.addEventListener('copy', e => {
     tables.forEach(t => t.classList.remove('copying'));
   });
 });
+
+// "G, E, R" / "1-4" / "A-D" → list of values (letters upper-cased)
+export function parseSpec(spec, kind) {
+  const out = [];
+  for (const tok of String(spec).toUpperCase().split(/[\s,;]+/).filter(Boolean)) {
+    const m = tok.match(kind === 'num' ? /^(\d+)(?:-(\d+))?$/ : /^([A-ZČŠŽ])(?:-([A-ZČŠŽ]))?$/);
+    if (!m) throw new Error(T('"{tok}" ni {1}', { tok, 1: kind === 'num' ? T('številka ali razpon (npr. 1-4)') : T('črka ali razpon (npr. A-D)') }));
+    if (!m[2]) { out.push(m[1]); continue; }
+    if (kind === 'num') for (let i = Number(m[1]); i <= Number(m[2]); i++) out.push(String(i));
+    else for (let i = m[1].charCodeAt(0); i <= m[2].charCodeAt(0); i++) out.push(String.fromCharCode(i));
+  }
+  return [...new Set(out)];
+}

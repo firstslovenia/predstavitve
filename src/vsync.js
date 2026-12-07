@@ -1,5 +1,6 @@
 // Import student timetables from the easistent-tt API behind v.sync.si
 // (https://github.com/MaticBabnik/easistent-tt). GET /all?week=N returns every class's lessons for that week.
+import { T } from './i18n.js';
 const BASE = process.env.EATT_URL || 'https://182.eatt.sync.si';
 const CACHE_MS = 5 * 60 * 1000;
 const cache = new Map(); // key -> { at, data }
@@ -13,9 +14,9 @@ async function fetchWeek(week) {
   let res;
   for (let attempt = 1; ; attempt++) {   // one retry: the API is sometimes slow or briefly unreachable
     try { res = await fetch(url, { headers: { 'User-Agent': 'predstavitve-timetable-import' }, signal: AbortSignal.timeout(20000) }); break; }
-    catch (e) { if (attempt >= 2) throw new Error('v.sync.si trenutno ni dosegljiv — poskusi znova čez minuto'); }
+    catch (e) { if (attempt >= 2) throw new Error(T('v.sync.si trenutno ni dosegljiv — poskusi znova čez minuto')); }
   }
-  if (!res.ok) throw new Error(`v.sync.si API vrnil ${res.status}`);
+  if (!res.ok) throw new Error(T('v.sync.si API vrnil {status}', { status: res.status }));
   const data = await res.json();
   cache.set(key, { at: Date.now(), data });
   return data;
@@ -25,26 +26,13 @@ async function fetchWeek(week) {
 const isoDay = t => new Date(new Date(t).getTime() + 12 * 3600e3).toISOString().slice(0, 10);
 const DAY_MS = 86400e3;
 
-// "SREDA 2. 12." → "2026-12-02" (year chosen closest to the reference date)
-export function labelToIso(label, refIso) {
-  const m = String(label).match(/(\d{1,2})\.\s*(\d{1,2})/);
-  if (!m) return null;
-  const ref = new Date(refIso + 'T12:00:00Z');
-  let best = null;
-  for (const y of [ref.getUTCFullYear() - 1, ref.getUTCFullYear(), ref.getUTCFullYear() + 1]) {
-    const d = new Date(Date.UTC(y, Number(m[2]) - 1, Number(m[1]), 12));
-    if (!best || Math.abs(d - ref) < Math.abs(best - ref)) best = d;
-  }
-  return best.toISOString().slice(0, 10);
-}
-
-// Map our day rows → { dayId: { week, dayIndex } } using the API's week numbering.
+// Map our day rows ({ id, label, date }) → { dayId: { week, dayIndex } } using the API's week numbering.
 async function resolveDays(days) {
   const cur = await fetchWeek(null);
   const monday0 = new Date(isoDay(cur.week.dates[0]) + 'T12:00:00Z');
   const out = {}, unknown = [];
   for (const d of days) {
-    const iso = labelToIso(d.label, monday0.toISOString().slice(0, 10));
+    const iso = d.date;
     if (!iso) { unknown.push(d.label); continue; }
     const week = cur.currentWeek + Math.floor((new Date(iso + 'T12:00:00Z') - monday0) / (7 * DAY_MS));
     const data = await fetchWeek(week);
@@ -87,7 +75,7 @@ export async function classLessons(className, days, ourTeachers) {
   for (const [dayId, { week, dayIndex }] of Object.entries(map)) {
     const data = await fetchWeek(week);
     const cls = data.classes.find(c => norm(c.display) === norm(className));
-    if (!cls) throw new Error(`Oddelka "${className}" ni na v.sync.si`);
+    if (!cls) throw new Error(T('Oddelka "{name}" ni na v.sync.si', { name: className }));
     classKey = cls.key;
     const teachers = new Map(data.teachers.map(t => [t.key, t]));
     const bySlot = new Map();
@@ -137,6 +125,40 @@ export async function classHourSlots(days, ourTeachers) {
 }
 
 export const sameClass = (a, b) => norm(a) === norm(b);
+
+/**
+ * Every lesson of every class on our days (Termini → Vnesi razredne ure: other subjects as extra alternatives).
+ * Returns { slots: [{ className, day_id, period, subject, subjects: [{ short, long }], rur, room, teacher, apiTeacher }], unknownDays }.
+ * One slot per class / day / period: parallel groups give subject "A / B" (sorted), rooms joined and a teacher only if
+ * they all share one. Cancelled lessons are left out; rur = one of the lessons is the razredna ura.
+ */
+export async function classSlots(days, ourTeachers) {
+  const { map, unknown } = await resolveDays(days);
+  const bySlot = new Map();
+  for (const [dayId, { week, dayIndex }] of Object.entries(map)) {
+    const data = await fetchWeek(week);
+    const classes = new Map(data.classes.map(c => [c.key, c.display]));
+    const teachers = new Map(data.teachers.map(t => [t.key, t]));
+    for (const e of data.week.events) {
+      if (e.dayIndex !== dayIndex || e.flags.includes('CANCELED')) continue;
+      const className = classes.get(e.classKey) || e.classKey, period = e.periodIndex + 1;  // API period 0 = our 1. ura
+      const key = `${className}|${dayId}|${period}`;
+      if (!bySlot.has(key)) bySlot.set(key, { className, day_id: Number(dayId), period, rur: false, subjects: new Map(), rooms: [], teachers: [] });
+      const s = bySlot.get(key), t = teachers.get(e.teacherKey), short = e.title.short.trim();
+      if (isClassHour(e)) s.rur = true;
+      if (short && !s.subjects.has(short)) s.subjects.set(short, (e.title.long || '').trim());
+      if (e.classroomKey) s.rooms.push(e.classroomKey);
+      if (e.teacherKey) s.teachers.push({ apiTeacher: t ? t.short : e.teacherKey, teacher: t ? matchTeacher(t, ourTeachers) : null });
+    }
+  }
+  const slots = [...bySlot.values()].map(({ rooms, teachers, subjects, ...s }) => {
+    const uniq = [...new Map(teachers.map(t => [t.apiTeacher, t])).values()];
+    const subj = [...subjects].sort((a, b) => a[0].localeCompare(b[0])).map(([short, long]) => ({ short, long }));
+    return { ...s, subject: subj.map(x => x.short).join(' / '), subjects: subj, room: [...new Set(rooms)].join(' / ') || null,
+      ...(uniq.length === 1 ? uniq[0] : { teacher: null, apiTeacher: '' }) };
+  });
+  return { slots, unknownDays: unknown };
+}
 
 /**
  * Razredniki from v.sync.si: for every class, the teacher who holds its razredna ura (RUR) most often in the current

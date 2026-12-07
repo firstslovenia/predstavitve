@@ -37,18 +37,20 @@ header { background: var(--header); border-bottom: 1px solid var(--line); paddin
 header::after { content: ""; position: absolute; top: 0; bottom: -1px; right: 0; width: 1px; border: 0 solid;
   border-image: linear-gradient(to top, var(--header-line, var(--line)) 1px, var(--header) 1px) 0 fill / 0 / 0 20000px 0 0; }
 h1 { font-size: 18px; margin: 0 0 4px; }
-h1 .round, h1 .theme { font-size: 13px; font-weight: normal; margin-left: 12px; }
-h1 .round select, h1 .theme select { font-size: 13px; }
+h1 .round, h1 .theme, h1 .lang { font-size: 13px; font-weight: normal; margin-left: 12px; }
+h1 .round select, h1 .theme select, h1 .lang select { font-size: 13px; }
 h2 { font-size: 16px; margin: 16px 0 6px; }
 nav a { margin-right: 12px; color: var(--link); text-decoration: none; }
 nav a.active { font-weight: bold; text-decoration: underline; }
 main { padding: 12px; }
-#sim { margin: 4px -12px -6px; padding: 4px 12px; background: var(--orange); color: #111; font-weight: 600; }
-#sim a { color: #111; }
+#sim, .sim { margin: 4px -12px -6px; padding: 4px 12px; background: var(--orange); color: #111; font-weight: 600; }
+.sim a { color: #111; }
 /* the strip reaches past the window when wide tables scroll the page sideways (same trick as header::after) */
-#sim { position: relative; z-index: 1; }   /* above header::after, which comes later */
-#sim::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 1px; border: 0 solid;
+.sim { position: relative; z-index: 1; }   /* above header::after, which comes later */
+.sim::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 1px; border: 0 solid;
   border-image: linear-gradient(var(--orange), var(--orange)) 0 fill / 0 / 0 20000px 0 0; }
+#simadmin { --orange: #f5c518; }   /* yellow: simulated non-admin (orange = simulated time) */
+#sim:not([hidden]) + #simadmin { margin-top: 6px; }
 /* staging (STAGING=1): red label next to the title */
 #staging { margin-left: 12px; color: #ff3b30; font-weight: 800; letter-spacing: .05em; }
 #staging .commit { margin-left: 8px; font: 600 13px ui-monospace, monospace; letter-spacing: 0; color: inherit; }
@@ -244,7 +246,7 @@ html[data-theme="aurora"] h1 {
   background: linear-gradient(90deg, #c4b5fd 0, #67e8f9 130px, #f9a8d4 230px); -webkit-background-clip: text; background-clip: text;
   -webkit-text-fill-color: transparent; letter-spacing: .2px;
 }
-html[data-theme="aurora"] h1 .round, html[data-theme="aurora"] h1 .theme { -webkit-text-fill-color: var(--fg); color: var(--fg); }
+html[data-theme="aurora"] h1 .round, html[data-theme="aurora"] h1 .theme, html[data-theme="aurora"] h1 .lang { -webkit-text-fill-color: var(--fg); color: var(--fg); }
 html[data-theme="aurora"] #staging, html[data-theme="aurora"] #staging .commit { -webkit-text-fill-color: #ff4d6d; color: #ff4d6d; text-shadow: 0 0 10px rgba(255, 77, 109, .5); }
 html[data-theme="aurora"] h2 {
   background: linear-gradient(90deg, #c4b5fd, #67e8f9); -webkit-background-clip: text; background-clip: text;
@@ -354,3 +356,62 @@ html[data-theme="aurora"] .email-state.dirty { color: #fbbf24; }
 .hour-drawer[hidden] { display: none; }
 .hour-drawer h3 { margin: 0 2em 8px 0; }
 .drawer-close { float: right; font-size: 16px; }
+
+/* Nastavitve: side menu of sub-pages (#nastavitve/<id>); above the content on narrow screens */
+.settings { display: grid; grid-template-columns: 11em minmax(0, 1fr); gap: 20px; align-items: start; }
+.subnav { position: sticky; top: 80px; display: flex; flex-direction: column; gap: 2px; padding-top: 16px; }
+.subnav a { margin: 0; padding: 4px 8px; border-left: 3px solid transparent; }
+.subnav a:hover { background: var(--th); }
+.subnav a.active { text-decoration: none; border-left-color: var(--link); background: var(--th); }
+html[data-theme="aurora"] .subnav a { border-left: 0; padding: 4px 12px; }
+.settings-body > h2:first-child { margin-top: 16px; }
+@media (max-width: 760px) {
+  .settings { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .subnav { position: static; flex-direction: row; flex-wrap: wrap; padding-top: 8px; }
+  .subnav a { border-left: 0; border-bottom: 3px solid transparent; }
+  .subnav a.active { border-bottom-color: var(--link); }
+}
+
+/* Nova runda wizard (Nastavitve → Runde in baza) */
+.wizard { margin: 8px 0 14px; }
+.wizard:has(h3) { border: 1px solid var(--border); border-radius: 6px; padding: 10px 14px; max-width: 52em; }
+.wizard h3 { margin: 0 0 8px; }
+.wizard h4 { margin: 12px 0 6px; display: flex; gap: 6px; align-items: center; }
+.wizard button.primary { font-weight: 600; }
+.wizard .muted, .wizard li.muted { opacity: .65; }
+.wizard-steps { display: flex; flex-wrap: wrap; gap: 4px 18px; list-style: none; counter-reset: step; padding: 0; margin: 0 0 12px; }
+.wizard-steps li { counter-increment: step; opacity: .55; }
+.wizard-steps li::before { content: counter(step) ". "; }
+.wizard-steps li.done { opacity: .8; }
+.wizard-steps li.done::before { content: "✓ "; }
+.wizard-steps li.active { opacity: 1; font-weight: 600; border-bottom: 2px solid var(--link); }
+.wizard-days, .wizard-classes { display: grid; grid-template-columns: repeat(auto-fill, minmax(13em, 1fr)); gap: 2px 12px; margin-bottom: 8px; }
+.wizard-classes { grid-template-columns: repeat(auto-fill, minmax(5.5em, 1fr)); }
+.wizard-copy { display: flex; flex-direction: column; gap: 4px; }
+.wizard-copy label, .wizard-days label, .wizard-classes label { display: flex; }
+.wizard-review { padding-left: 1.2em; list-style: none; }
+.wizard-review li { margin: 3px 0; }
+.wizard-nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.wizard-hint { opacity: .75; }
+.wizard-gen { margin: 8px 0; }
+.wizard-gen summary { cursor: pointer; font-weight: 600; }
+/* Termini → Vnesi razredne ure: subject menu and preview */
+.wizard.rur-import { max-width: 64em; }
+.rur-subjects { display: grid; grid-template-columns: repeat(auto-fill, minmax(17em, 1fr)); gap: 3px 14px; max-height: 24em; overflow: auto;
+  padding: 6px 4px; border: 1px solid var(--line); border-radius: 4px; margin-bottom: 8px; }
+.rur-subjects label { display: flex; gap: 6px; align-items: baseline; }
+.rur-import .muted { opacity: .65; }
+.rur-import .alert-text { color: var(--del); font-weight: 600; cursor: pointer; }
+.rur-raise { display: flex; gap: 4px; align-items: center; }
+.rur-preview td { vertical-align: top; }
+.rur-slot { display: inline-block; margin: 1px 6px 1px 0; padding: 0 4px; border-radius: 3px; background: var(--opt-alt); white-space: nowrap; font-size: 13px; }
+.rur-slot.rur { background: var(--opt-primary); font-weight: 600; }
+/* Predlagaj razpored (Termini) */
+.plan { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; }
+.plan h3 { margin: 0 0 4px; }
+.plan-sum { margin: 6px 0; padding-left: 1.2em; }
+.plan-sum .ok { color: var(--willing); }
+.plan .bad, .plan-sum .bad { color: var(--del); font-weight: 600; }
+.plan .warn, .plan-sum .warn { color: var(--orange); font-weight: 600; }
+.plan-locked { opacity: .65; }
+.plan td small.warn { color: inherit; font-weight: 700; }

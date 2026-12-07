@@ -4,10 +4,12 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PORT, PUBLIC_DIR, withSimNow } from './src/config.js';
 import { dispatch } from './src/http.js';
-import { withUser } from './src/auth.js';
+import { fromProxy, withUser } from './src/auth.js';
+import { withLang } from './src/i18n.js';
 import { closeRounds, inRound, openRounds } from './src/rounds.js';
 import { startDiscordScheduler } from './src/discord.js';
 import './src/routes/setup.js';
+import './src/routes/rounds.js';
 import './src/routes/classes.js';
 import './src/routes/students.js';
 import './src/routes/reports.js';
@@ -29,12 +31,15 @@ openRounds();
 startDiscordScheduler();   // daily Discord message with the day's presentations
 
 // /api/… works on the round in the X-Round header (or ?round=, for download links), on staging at the simulated time in
-// X-Sim-Now (or ?time=) when one is set, as the proxy's Basic auth user (src/auth.js); anything else is a static file
+// X-Sim-Now (or ?time=) when one is set, as the user the proxy logged in (Authentik headers or Basic auth, src/auth.js; on staging X-Sim-Admin: false or
+// ?admin=false = as a non-admin), with messages in the page's language
+// (X-Lang or ?lang=, src/i18n.js); anything else is a static file
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
+  if (!fromProxy(req)) { res.writeHead(403, { 'Content-Type': 'text/plain' }).end('Forbidden'); return; }   // AUTH_PROXY_SECRET
   if (!url.pathname.startsWith('/api/')) return serveStatic(res, url.pathname);
-  return withUser(req, () => withSimNow(req.headers['x-sim-now'] || url.searchParams.get('time'),
-    () => inRound(req.headers['x-round'] || url.searchParams.get('round'), () => dispatch(req, res, url))));
+  return withLang(req.headers['x-lang'] || url.searchParams.get('lang'), () => withUser(req, () => withSimNow(req.headers['x-sim-now'] || url.searchParams.get('time'),
+    () => inRound(req.headers['x-round'] || url.searchParams.get('round'), () => dispatch(req, res, url))), url));
 });
 server.listen(PORT, () => console.log(`Predstavitve: http://localhost:${PORT}`));
 

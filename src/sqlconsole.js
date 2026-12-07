@@ -7,6 +7,7 @@
 import { Worker } from 'node:worker_threads';
 import { HttpError } from './http.js';
 import { backupCurrent, currentDb } from './rounds.js';
+import { T } from './i18n.js';
 
 export const MAX_ROWS = 1000;
 const TIMEOUT_MS = 5000;
@@ -37,9 +38,9 @@ function code(sql) {
 // The trimmed statement(s) and whether there is more than one
 function clean(sql) {
   const s = String(sql ?? '');
-  if (s.length > MAX_SQL) throw new HttpError(400, 'Poizvedba je predolga');
+  if (s.length > MAX_SQL) throw new HttpError(400, T('Poizvedba je predolga'));
   const c = code(s).trim().replace(/;\s*$/, '');
-  if (!c) throw new HttpError(400, 'Vpiši poizvedbo');
+  if (!c) throw new HttpError(400, T('Vpiši poizvedbo'));
   return { sql: s.trim().replace(/;\s*$/, ''), multi: c.includes(';'), txControl: /\b(begin|commit|end|rollback|savepoint|release)\b/i.test(c) };
 }
 
@@ -78,10 +79,10 @@ function runReadOnly(file, sql) {
     w.stdout.resume(); w.stderr.resume();   // drop the worker's console output (e.g. node:sqlite's ExperimentalWarning)
     let done = false;
     const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); w.terminate(); fn(v); };
-    const timer = setTimeout(() => finish(reject, new HttpError(400, `Poizvedba je trajala več kot ${TIMEOUT_MS / 1000} s in je bila prekinjena`)), TIMEOUT_MS);
+    const timer = setTimeout(() => finish(reject, new HttpError(400, T('Poizvedba je trajala več kot {s} s in je bila prekinjena', { s: TIMEOUT_MS / 1000 }))), TIMEOUT_MS);
     w.on('message', m => (m.error ? finish(reject, Object.assign(new HttpError(400, m.error), { write: isWrite(m.error) })) : finish(resolve, m)));
     w.on('error', e => finish(reject, new HttpError(400, String(e.message || e))));
-    w.on('exit', () => finish(reject, new HttpError(500, 'Poizvedba se je nepričakovano ustavila')));
+    w.on('exit', () => finish(reject, new HttpError(500, T('Poizvedba se je nepričakovano ustavila'))));
   });
 }
 
@@ -92,7 +93,7 @@ function runWrite({ sql, multi, txControl }) {
     const wrap = !txControl;
     if (wrap) db.exec('BEGIN');
     try { db.exec(sql); if (wrap) db.exec('COMMIT'); }
-    catch (e) { if (wrap) try { db.exec('ROLLBACK'); } catch {} throw new HttpError(400, String(e.message || e) + (wrap ? ' (nič ni bilo spremenjeno)' : '')); }
+    catch (e) { if (wrap) try { db.exec('ROLLBACK'); } catch {} throw new HttpError(400, String(e.message || e) + (wrap ? T(' (nič ni bilo spremenjeno)') : '')); }
     return { columns: [], rows: [], truncated: false, changes: null };
   }
   try {
@@ -113,7 +114,7 @@ export async function runSql(file, sql, confirmed) {
     catch (e) { if (!e.write) throw e; }
   }
   if (!confirmed) {
-    throw new HttpError(409, c.multi ? 'Več stavkov naenkrat se izvede kot sprememba baze.' : 'Ta stavek spreminja bazo.', { confirm: true });
+    throw new HttpError(409, c.multi ? T('Več stavkov naenkrat se izvede kot sprememba baze.') : T('Ta stavek spreminja bazo.'), { confirm: true });
   }
   const backup = backupCurrent('pred-sql');
   const t = Date.now();

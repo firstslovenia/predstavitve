@@ -1,9 +1,9 @@
--- Predstavitve po razredih — SQLite schema (version 9)
+-- Predstavitve po razredih — SQLite schema (version: PRAGMA user_version below; history in src/migrations.js)
 -- Replaces the spreadsheet sheets with tables (editable data) and views (formula sheets).
 -- server.js runs this on an empty database (then seed.sql), and uses it to migrate older databases:
 -- old tables are renamed, these are created, and matching columns are copied over.
 
-PRAGMA user_version = 9;
+PRAGMA user_version = 12;
 
 -- Which round this database belongs to (one row). Checked when a .db file is imported into a round.
 CREATE TABLE round_info (
@@ -21,19 +21,24 @@ INSERT INTO setting(key, value) VALUES
   ('max_periods', '14'),       -- koliko ur ima dan
   ('max_alternatives', '3'),   -- koliko alternativ poleg primarne opcije
   ('max_presenters', '4');     -- koliko predavateljev največ na predstavitev
+-- Also here (not in the defaults): start_date / end_date (Nastavitve → Dnevi, "YYYY-MM-DD"), email_from, email_signature,
+-- discord_webhook, discord_time, discord_last_sent.
 
 -- Sheet "Profesorji": list of teachers (unique — the sheet highlighted duplicates).
 CREATE TABLE teacher (
-  name TEXT PRIMARY KEY CHECK (trim(name) <> ''),
+  name TEXT PRIMARY KEY NOT NULL CHECK (trim(name) <> ''),   -- NOT NULL: SQLite allows NULL in a TEXT PRIMARY KEY
   email TEXT CHECK (email IS NULL OR email LIKE '_%@_%')   -- To: of the e-mails (Emaili); optional
 );
 CREATE UNIQUE INDEX teacher_name_ci ON teacher (lower(trim(name)));
 
--- Header row of sheet "Urnik": the presentation days.
+-- Header row of sheet "Urnik": the presentation days. label is generated from date (src/days.js): "SREDA" when the round's
+-- period (setting start_date / end_date) is within one week, "SREDA 2. 12." when it spans more; sort_order follows date.
+-- date is NULL only for a very old day whose label had no date.
 CREATE TABLE day (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   label TEXT NOT NULL UNIQUE,
-  sort_order INTEGER NOT NULL DEFAULT 0
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  date TEXT UNIQUE CHECK (date IS NULL OR date GLOB '[0-9][0-9][0-9][0-9]-[0-1][0-9]-[0-3][0-9]')
 );
 
 -- Dropdown values of column "Stanje".
@@ -115,6 +120,16 @@ CREATE TABLE student_lesson (
   PRIMARY KEY (student_name, day_id, period)
 );
 
+-- A student's default flags per subject: every hour of theirs with this subject gets Jaka = 1 (jaka) and / or
+-- "manjkam" (willing) — applied when the default is set and to new hours on import / copy. Jaka defaults are admin-only.
+CREATE TABLE student_default (
+  student_name TEXT NOT NULL REFERENCES student(name) ON UPDATE CASCADE ON DELETE CASCADE,
+  subject TEXT NOT NULL COLLATE NOCASE CHECK (trim(subject) <> ''),   -- as in the timetable ('/' = free hour)
+  jaka INTEGER NOT NULL DEFAULT 0 CHECK (jaka IN (0, 1)),
+  willing INTEGER NOT NULL DEFAULT 0 CHECK (willing IN (0, 1)),
+  PRIMARY KEY (student_name, subject)
+);
+
 -- Presenters of a class (at most max_presenters per class).
 CREATE TABLE presenter (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -151,14 +166,42 @@ CREATE TABLE discord_alert (
 
 -- ==== VIEWS ====
 
+-- Date and time columns (for searching in the SQL konzola): date = 'YYYY-MM-DD', start_time / end_time = 'HH:MM' (the
+-- period's times in Nastavitve → Časi ur), starts_at / ends_at = 'YYYY-MM-DDTHH:MM' (local time; NULL when a part is missing).
+
 -- Each class with its chosen slot (columns D–H of "Predstavitve(editdijaki)").
 CREATE VIEW v_class_slot AS
 SELECT c.code, c.sort_order, c.stanje, c.chosen_option,
        s.day_id, d.label AS day_label, d.sort_order AS day_sort,
-       s.period, s.room, s.subject, s.teacher, s.comment
+       s.period, s.room, s.subject, s.teacher, s.comment,
+       d.date, t.start_time, t.end_time,
+       d.date || 'T' || t.start_time AS starts_at, d.date || 'T' || t.end_time AS ends_at
 FROM class c
 LEFT JOIN slot_option s ON s.class_code = c.code AND s.option_no = c.chosen_option
-LEFT JOIN day d ON d.id = s.day_id;
+LEFT JOIN day d ON d.id = s.day_id
+LEFT JOIN period_time t ON t.period = s.period;
+
+-- Every option of every class (primarna = 0, alternative 1..N), chosen or not, with its date and times.
+CREATE VIEW v_slot_option AS
+SELECT s.class_code, s.option_no, s.option_no = c.chosen_option AS chosen, c.stanje,
+       s.day_id, d.label AS day_label, s.period, s.room, s.subject, s.teacher, s.comment,
+       d.date, t.start_time, t.end_time,
+       d.date || 'T' || t.start_time AS starts_at, d.date || 'T' || t.end_time AS ends_at
+FROM slot_option s
+JOIN class c ON c.code = s.class_code
+LEFT JOIN day d ON d.id = s.day_id
+LEFT JOIN period_time t ON t.period = s.period;
+
+-- Every hour of the students' timetables with its date and times.
+CREATE VIEW v_student_lesson AS
+SELECT l.student_name, st.student_class, l.day_id, d.label AS day_label, l.period, l.subject, l.teacher,
+       l.jaka, l.opravicilo, l.willing, l.manual,
+       d.date, t.start_time, t.end_time,
+       d.date || 'T' || t.start_time AS starts_at, d.date || 'T' || t.end_time AS ends_at
+FROM student_lesson l
+JOIN student st ON st.name = l.student_name
+JOIN day d ON d.id = l.day_id
+LEFT JOIN period_time t ON t.period = l.period;
 
 -- Each presenter with the class slot, their class/razrednik and their own timetable at that hour.
 -- A free hour ('/') counts as Jaka = 1 and Opravičilo = 1.
@@ -169,14 +212,16 @@ SELECT b.id, b.class_code, b.position, b.name, b.student_class, b.razrednik,
             WHEN b.subject_at_hour = '/' THEN 1 ELSE b.lesson_jaka END AS jaka,
        CASE WHEN b.name IS NULL THEN NULL
             WHEN b.subject_at_hour = '/' THEN 1 ELSE b.lesson_opravicilo END AS opravicilo,
-       b.day_id, b.day_label, b.day_sort, b.period, b.room, b.class_teacher
+       b.day_id, b.day_label, b.day_sort, b.period, b.room, b.class_teacher,
+       b.date, b.start_time, b.end_time, b.starts_at, b.ends_at
 FROM (
   SELECT p.id, p.class_code, p.position, p.student_name AS name,
          st.student_class, st.razrednik,
          COALESCE(l.subject, CASE WHEN st.imported_at IS NOT NULL THEN '/' END) AS subject_at_hour, -- '/' = prosto
          l.teacher AS profesor,          -- profesor, ki uči dijaka to uro
          l.jaka AS lesson_jaka, l.opravicilo AS lesson_opravicilo,
-         v.day_id, v.day_label, v.day_sort, v.period, v.room, v.teacher AS class_teacher
+         v.day_id, v.day_label, v.day_sort, v.period, v.room, v.teacher AS class_teacher,
+         v.date, v.start_time, v.end_time, v.starts_at, v.ends_at
   FROM presenter p
   JOIN v_class_slot v ON v.code = p.class_code
   LEFT JOIN student st ON st.name = p.student_name

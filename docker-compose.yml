@@ -18,11 +18,18 @@ services:
       # Optional Discord webhook for the daily message (Nastavitve → Discord overrides it). Set it as a stack
       # environment variable in Portainer, never here: anyone with the URL can post to the channel.
       DISCORD_WEBHOOK_URL: ${DISCORD_WEBHOOK_URL:-}
-      # Admins (SQL page, every student on Kdo lahko manjka): comma-separated Basic auth user names of the reverse proxy,
-      # e.g. "jaka,ana". Set as a stack environment variable in Portainer. The proxy must pass the login on (Nginx Proxy
-      # Manager: access list → "Pass Auth to Host"), or set AUTH_USER_HEADER to a header it fills with the user name.
+      # Login comes from the reverse proxy (docs/authentik.md). Set these as stack environment variables in Portainer.
+      # Authentik: AUTH_USER_HEADER=X-authentik-username, AUTH_GROUPS_HEADER=X-authentik-groups,
+      # AUTH_EMAIL_HEADER=X-authentik-email, ADMIN_GROUPS=predstavitve-admins. Without AUTH_USER_HEADER the user name of
+      # the proxy's Basic auth is used (Nginx Proxy Manager: access list → "Pass Auth to Host").
+      # Admins (SQL page, J / opr., every student on Kdo lahko manjka): users in ADMIN_USERS ("jaka,ana") or in a group of
+      # ADMIN_GROUPS. AUTH_PROXY_SECRET (optional): only requests with it in X-Proxy-Secret are served.
       ADMIN_USERS: ${ADMIN_USERS:-}
+      ADMIN_GROUPS: ${ADMIN_GROUPS:-}
       AUTH_USER_HEADER: ${AUTH_USER_HEADER:-}
+      AUTH_GROUPS_HEADER: ${AUTH_GROUPS_HEADER:-}
+      AUTH_EMAIL_HEADER: ${AUTH_EMAIL_HEADER:-}
+      AUTH_PROXY_SECRET: ${AUTH_PROXY_SECRET:-}
     volumes:
       - predstavitve-data:/app/data   # SQLite database + data/backups
     networks:
