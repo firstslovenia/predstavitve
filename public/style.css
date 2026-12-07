@@ -391,3 +391,5 @@ html[data-theme="aurora"] .subnav a { border-left: 0; padding: 4px 12px; }
 .wizard-review li { margin: 3px 0; }
 .wizard-nav { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 .wizard-hint { opacity: .75; }
+.wizard-gen { margin: 8px 0; }
+.wizard-gen summary { cursor: pointer; font-weight: 600; }

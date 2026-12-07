@@ -49,7 +49,7 @@ route('GET', '/api/me', () => currentUser());
 // ---- rounds ----
 route('GET', '/api/rounds', () => listRounds());
 route('GET', '/api/rounds/:id/summary', ({ id }) => roundSummary(id));
-// New round (wizard): { name, source, language, start, end, days: [dates], teachers, templates, discord, classes: true | [codes], students }.
+// New round (wizard): { name, source, language, start, end, days: [dates], teachers, templates, signature, sender, discord, classes: true | [codes], students }.
 // Only { name, students } = the old form: everything from the current round, its days included.
 route('POST', '/api/rounds', (_, body) => {
   const name = required('ime runde')(body.name), opts = { students: bool(body.students) };
@@ -58,8 +58,9 @@ route('POST', '/api/rounds', (_, body) => {
     if (!LANGS.includes(body.language)) throw new HttpError(400, T('Neznan jezik: {language}', { language: body.language }));
     opts.language = body.language;
   }
-  for (const k of ['teachers', 'templates', 'discord']) if (body[k] !== undefined) opts[k] = bool(body[k]);
-  if (body.classes !== undefined) opts.classes = Array.isArray(body.classes) ? body.classes.map(String) : bool(body.classes);
+  for (const k of ['teachers', 'templates', 'signature', 'sender', 'discord']) if (body[k] !== undefined) opts[k] = bool(body[k]);
+  if (body.classes !== undefined) opts.classes = Array.isArray(body.classes) ? [...new Set(body.classes.map(c => String(c).trim()).filter(Boolean))] : bool(body.classes);
+  if (Array.isArray(opts.classes) && opts.classes.length > 1000) throw new HttpError(400, T('Preveč oddelkov naenkrat (največ 1000)'));
   if (body.days !== undefined) {
     const start = isoDate('Začetek')(body.start), end = isoDate('Konec')(body.end);
     if (end < start) throw new HttpError(400, T('Konec mora biti na ali po začetku'));

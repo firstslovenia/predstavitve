@@ -188,3 +188,16 @@ document.addEventListener('copy', e => {
     tables.forEach(t => t.classList.remove('copying'));
   });
 });
+
+// "G, E, R" / "1-4" / "A-D" → list of values (letters upper-cased)
+export function parseSpec(spec, kind) {
+  const out = [];
+  for (const tok of String(spec).toUpperCase().split(/[\s,;]+/).filter(Boolean)) {
+    const m = tok.match(kind === 'num' ? /^(\d+)(?:-(\d+))?$/ : /^([A-ZČŠŽ])(?:-([A-ZČŠŽ]))?$/);
+    if (!m) throw new Error(T('"{tok}" ni {1}', { tok, 1: kind === 'num' ? T('številka ali razpon (npr. 1-4)') : T('črka ali razpon (npr. A-D)') }));
+    if (!m[2]) { out.push(m[1]); continue; }
+    if (kind === 'num') for (let i = Number(m[1]); i <= Number(m[2]); i++) out.push(String(i));
+    else for (let i = m[1].charCodeAt(0); i <= m[2].charCodeAt(0); i++) out.push(String.fromCharCode(i));
+  }
+  return [...new Set(out)];
+}

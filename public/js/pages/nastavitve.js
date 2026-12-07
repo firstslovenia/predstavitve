@@ -1,23 +1,10 @@
 // Nastavitve, split into sub-pages with a side menu: rounds + database file, days + limits + period times,
 // classes + stanja, teachers, e-mail signature, Discord
-import { checkbox, el, emailFrame, input, legend, select, toast } from '../dom.js';
+import { checkbox, el, emailFrame, input, legend, parseSpec, select, toast } from '../dom.js';
 import { api, clearPref, enc, get, now, pref, request, setPref } from '../api.js';
 import { loadMeta, meta, paintColor } from '../meta.js';
 import { LANGS, LOCALE, T } from '../i18n.js';
 import { roundWizard } from './roundwizard.js';
-
-// "G, E, R" / "1-4" / "A-D" → list of values (letters upper-cased)
-function parseSpec(spec, kind) {
-  const out = [];
-  for (const tok of String(spec).toUpperCase().split(/[\s,;]+/).filter(Boolean)) {
-    const m = tok.match(kind === 'num' ? /^(\d+)(?:-(\d+))?$/ : /^([A-ZČŠŽ])(?:-([A-ZČŠŽ]))?$/);
-    if (!m) throw new Error(T('"{tok}" ni {1}', { tok, 1: kind === 'num' ? T('številka ali razpon (npr. 1-4)') : T('črka ali razpon (npr. A-D)') }));
-    if (!m[2]) { out.push(m[1]); continue; }
-    if (kind === 'num') for (let i = Number(m[1]); i <= Number(m[2]); i++) out.push(String(i));
-    else for (let i = m[1].charCodeAt(0); i <= m[2].charCodeAt(0); i++) out.push(String.fromCharCode(i));
-  }
-  return [...new Set(out)];
-}
 
 // Sub-pages (#nastavitve/<id>), listed in the side menu; #nastavitve alone opens the first one
 const SUBPAGES = [

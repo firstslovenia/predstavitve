@@ -259,10 +259,11 @@ every request sends it as `X-Round`; without it the server uses the newest round
 - **Nova runda …** opens a wizard (`public/js/pages/roundwizard.js`): 1 name, the round to copy from (`source`, default the
   current one) and the content language · 2 Začetek / Konec, Monday–Friday days listed with ticks (untick holidays) ·
   3 what to copy (`GET /api/rounds/:id/summary` gives the counts and class codes) · 4 review → `POST /api/rounds`
-  `{ name, source, language, start, end, days, teachers, templates, discord, classes: true | [codes], students }`, then
+  `{ name, source, language, start, end, days, teachers, templates, signature, sender, discord, classes: true | [codes], students }`, then
   the new round opens with links to the next steps (Dijaki import, RUR import, Dnevi in ure, Profesorji).
-  Always copied: settings (limits, language, …), period times, stanja; `discord_last_sent` never. Optional: teachers with
-  e-mails, e-mail templates + signature + sender, Discord webhook + time, classes (start at the first stanje, no slots or
+  Always copied: settings (limits, language, …), period times, stanja; `discord_last_sent` never. Step 3 also has a class generator (letter + number + letter, as in Nastavitve → Oddelki):
+  new codes are added after the copied ones. Optional: teachers with
+  e-mails, e-mail templates, e-mail signature, sender (each on its own; signature / sender shown only when the source has one), Discord webhook + time, classes (start at the first stanje, no slots or
   presenters), students (name, oddelek, razrednik, no timetables; without teachers the razrednik is left empty).
   `days` replaces the source's days (labels generated, `setting.start_date` / `end_date` = the period). The old body
   `{ name, students }` still copies everything from the current round, its days included. No existing round changes,

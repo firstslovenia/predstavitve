@@ -84,13 +84,14 @@ export function roundSummary(id) {
     templates: n('SELECT count(*) AS n FROM email_template'),
     stanja: n('SELECT count(*) AS n FROM stanje'),
     signature: !!setting('email_signature'),
+    sender: setting('email_from'),
     discord: { webhook: !!setting('discord_webhook'), time: setting('discord_time') },
   };
 }
 
 // New round, copied from round opts.source (default: the current one). Always copied: limits, period times, stanja.
-// Optional (all default true): teachers (with e-mails), templates (e-mail templates, signature, sender), discord (webhook,
-// send time), classes (true = all, or a list of codes; their stanje starts at the first stanje, no slots or presenters),
+// Optional (all default true): teachers (with e-mails), templates (e-mail templates), signature (e-mail signature), sender (Pošiljatelj), discord (webhook,
+// send time), classes (true = all, or a list of codes, new codes are added; their stanje starts at the first stanje, no slots or presenters),
 // students (name, oddelek, razrednik; no timetables; default false).
 // days: a list of dates (Monday–Friday in start…end, minus holidays) with start / end = the round's period; without
 // them the source's days are copied as they are. language: content language (default the source's).
@@ -113,7 +114,8 @@ export function createRound(name, opts = {}) {
       INSERT INTO stanje(label, sort_order, color, confirmed, done) SELECT label, sort_order, color, confirmed, done FROM src.stanje;`);
     if (want('teachers')) conn.exec('INSERT INTO teacher(name, email) SELECT name, email FROM src.teacher');
     if (want('templates')) conn.exec('INSERT INTO email_template(kind, subject, body) SELECT kind, subject, body FROM src.email_template');
-    else conn.exec("DELETE FROM setting WHERE key IN ('email_signature', 'email_from')");
+    if (!want('signature')) conn.exec("DELETE FROM setting WHERE key = 'email_signature'");
+    if (!want('sender')) conn.exec("DELETE FROM setting WHERE key = 'email_from'");
     if (!want('discord')) conn.exec("DELETE FROM setting WHERE key IN ('discord_webhook', 'discord_time')");
     if (opts.language) setSetting(conn, 'language', opts.language);
     if (opts.days) {
@@ -126,8 +128,11 @@ export function createRound(name, opts = {}) {
     if (opts.classes !== false) {
       const first = '(SELECT label FROM stanje ORDER BY sort_order, label LIMIT 1)';
       if (Array.isArray(opts.classes)) {
-        const ins = conn.prepare(`INSERT INTO class(code, sort_order, stanje) SELECT code, sort_order, ${first} FROM src.class WHERE code = ?`);
-        for (const c of opts.classes) ins.run(c);
+        // codes from the source keep their order; new ones (wizard's generator) come after them, in the given order
+        const copy = conn.prepare(`INSERT INTO class(code, sort_order, stanje) SELECT code, sort_order, ${first} FROM src.class WHERE code = ?`);
+        const add = conn.prepare(`INSERT OR IGNORE INTO class(code, sort_order, stanje) VALUES (?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM class), ${first})`);
+        const fromSrc = opts.classes.filter(c => copy.run(c).changes);
+        for (const c of opts.classes) if (!fromSrc.includes(c)) add.run(c);
       } else conn.exec(`INSERT INTO class(code, sort_order, stanje) SELECT code, sort_order, ${first} FROM src.class`);
     }
     if (opts.students) {
