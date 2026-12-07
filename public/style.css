@@ -43,12 +43,14 @@ h2 { font-size: 16px; margin: 16px 0 6px; }
 nav a { margin-right: 12px; color: var(--link); text-decoration: none; }
 nav a.active { font-weight: bold; text-decoration: underline; }
 main { padding: 12px; }
-#sim { margin: 4px -12px -6px; padding: 4px 12px; background: var(--orange); color: #111; font-weight: 600; }
-#sim a { color: #111; }
+#sim, .sim { margin: 4px -12px -6px; padding: 4px 12px; background: var(--orange); color: #111; font-weight: 600; }
+.sim a { color: #111; }
 /* the strip reaches past the window when wide tables scroll the page sideways (same trick as header::after) */
-#sim { position: relative; z-index: 1; }   /* above header::after, which comes later */
-#sim::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 1px; border: 0 solid;
+.sim { position: relative; z-index: 1; }   /* above header::after, which comes later */
+.sim::after { content: ""; position: absolute; top: 0; bottom: 0; right: 0; width: 1px; border: 0 solid;
   border-image: linear-gradient(var(--orange), var(--orange)) 0 fill / 0 / 0 20000px 0 0; }
+#simadmin { --orange: #f5c518; }   /* yellow: simulated non-admin (orange = simulated time) */
+#sim:not([hidden]) + #simadmin { margin-top: 6px; }
 /* staging (STAGING=1): red label next to the title */
 #staging { margin-left: 12px; color: #ff3b30; font-weight: 800; letter-spacing: .05em; }
 #staging .commit { margin-left: 8px; font: 600 13px ui-monospace, monospace; letter-spacing: 0; color: inherit; }

@@ -1,6 +1,6 @@
 // Shared page data (round, days, teachers, stanja, …) and the colours / grids several pages use
 import { el, toast } from './dom.js';
-import { clearSimTime, get, setPref, simTime } from './api.js';
+import { clearSimNonAdmin, clearSimTime, get, setPref, simNonAdmin, simTime } from './api.js';
 import { LOCALE, T } from './i18n.js';
 
 export let meta = { settings: { max_periods: 14, max_alternatives: 3, max_presenters: 4 }, days: [], teachers: [], students: [], stanja: [], period_times: [], rounds: [] };
@@ -17,6 +17,7 @@ export async function loadMeta() {
   badge.replaceChildren('STAGING', meta.commit ? el('a', { class: 'commit', href: `https://github.com/firstslovenia/predstavitve/commit/${meta.commit}`,
     target: '_blank', rel: 'noopener', title: `Commit ${meta.commit}` }, meta.commit.slice(0, 7)) : '');
   simBanner();
+  adminBanner();
   // SQL only for admins (ADMIN_USERS; the server refuses everyone else too)
   document.querySelector('nav a[href="#sql"]').hidden = !meta.admin;
   document.querySelector('nav a[href="#minili"]')?.replaceChildren(T('Minili termini'), meta.n_passed ? el('span', { class: 'badge' }, meta.n_passed) : '');
@@ -35,6 +36,15 @@ function simBanner() {
     bar.replaceChildren(T('⚠ Neveljaven time={t} — uporabi obliko 2026-12-03T14:52. Velja pravi čas. ', { t }), back(T('Odstrani')));
   }
   bar.hidden = !meta.simulated && !(t && meta.staging);
+}
+
+// Staging: a strip while ?admin=false makes this tab act as a non-admin, with a link back
+function adminBanner() {
+  const bar = document.getElementById('simadmin');
+  const on = !!meta.admin_simulated || (meta.staging && simNonAdmin());
+  if (on) bar.replaceChildren(T('👤 Simuliran ne-admin: strani in strežnik se obnašajo, kot da nisi admin (samo v tem zavihku). '),
+    el('a', { href: '#', onclick: e => { e.preventDefault(); clearSimNonAdmin(); } }, T('Nazaj na admina')));
+  bar.hidden = !on;
 }
 
 export const periods = () => Array.from({ length: meta.settings.max_periods }, (_, i) => i + 1);

@@ -51,6 +51,8 @@ export default {
   '⏱ Simuliran čas: {0} ob {1} — ': '⏱ Simulated time: {0} at {1} — ',
   'Minili termini, »danes« in ostalo delujejo, kot da je zdaj ta čas (samo v tem zavihku; Discord ob uri pošilja po pravem času). ': 'Past slots, "today" and the rest work as if it were this time now (in this tab only; the scheduled Discord message goes by the real time). ',
   'Nazaj na pravi čas': 'Back to the real time',
+  '👤 Simuliran ne-admin: strani in strežnik se obnašajo, kot da nisi admin (samo v tem zavihku). ': '👤 Simulated non-admin: the pages and the server act as if you were not an admin (this tab only). ',
+  'Nazaj na admina': 'Back to admin',
   '⚠ Neveljaven time={t} — uporabi obliko 2026-12-03T14:52. Velja pravi čas. ': '⚠ Invalid time={t} — use the form 2026-12-03T14:52. The real time applies. ',
   'Odstrani': 'Remove',
   'Primarna opcija': 'Primary option',

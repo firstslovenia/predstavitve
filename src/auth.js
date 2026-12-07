@@ -7,7 +7,11 @@
 //     Manager: access list → "Pass Auth to Host").
 //   - ADMIN_USERS: comma-separated user names (case ignored); `*` makes everyone an admin, even without a login
 //     (only for local development).
+//   - staging only (STAGING=1): a page opened with ?admin=false sends `X-Sim-Admin: false` (or the request has
+//     ?admin=false) and that request runs as a non-admin (`admin_simulated: true`), to try the app as others see it.
+//     Production ignores both.
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { STAGING } from './config.js';
 
 const context = new AsyncLocalStorage();
 const USER_HEADER = (process.env.AUTH_USER_HEADER || '').trim().toLowerCase();
@@ -26,5 +30,12 @@ export function userOf(req) {
 }
 export const adminUser = user => ADMINS.includes('*') || (!!user && ADMINS.includes(user.toLowerCase()));
 
-export const withUser = (req, fn) => { const user = userOf(req); return context.run({ user, admin: adminUser(user) }, fn); };
+const simNonAdmin = (req, url) =>
+  STAGING && /^(false|0|no)$/i.test(String(req.headers['x-sim-admin'] ?? url?.searchParams.get('admin') ?? '').trim());
+
+export const withUser = (req, fn, url) => {
+  const user = userOf(req);
+  const simulated = simNonAdmin(req, url);
+  return context.run({ user, admin: !simulated && adminUser(user), ...(simulated ? { admin_simulated: true } : {}) }, fn);
+};
 export const currentUser = () => context.getStore() || { user: null, admin: ADMINS.includes('*') };

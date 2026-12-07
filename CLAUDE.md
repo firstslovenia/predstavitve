@@ -113,6 +113,11 @@ public/js/pages/*.js one module per page
   `time=`. Every API request from that page sends `X-Sim-Now` and the server treats it as "now" (Minili termini and their
   badge, "danes" in Discord); an orange strip under the header shows it, with a link back to the real time. Production
   ignores the parameter. The daily Discord message, backups and other timestamps always use the real time.
+- **Simulated non-admin**: open the page with `?admin=false` (or `#dijaki?admin=false`): the tab remembers it
+  (sessionStorage) and every API request sends `X-Sim-Admin: false` (the server also takes `?admin=false` on an API URL);
+  the server then runs that request as a non-admin (`currentUser()` gives `admin: false, admin_simulated: true`), so every
+  admin check (SQL, J / opr., backups, Predlagaj razpored apply, …) and the pages follow. A yellow strip under the header
+  says so, with **Nazaj na admina** (or `admin=true` / empty `admin=` ends it). Production ignores it (`src/auth.js`).
 - Behind Basic Auth the site may be opened as `https://user:password@host/`: fetch() refuses relative URLs in such a
   page, so every request goes through `request()` (`public/js/api.js`): an absolute URL on `location.origin` plus the
   login as an `Authorization` header. Use `request()` / `api()` for new requests, never a bare `fetch('/api/…')`.

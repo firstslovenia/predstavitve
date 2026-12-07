@@ -30,13 +30,14 @@ openRounds();
 startDiscordScheduler();   // daily Discord message with the day's presentations
 
 // /api/… works on the round in the X-Round header (or ?round=, for download links), on staging at the simulated time in
-// X-Sim-Now (or ?time=) when one is set, as the proxy's Basic auth user (src/auth.js), with messages in the page's language
+// X-Sim-Now (or ?time=) when one is set, as the proxy's Basic auth user (src/auth.js; on staging X-Sim-Admin: false or
+// ?admin=false = as a non-admin), with messages in the page's language
 // (X-Lang or ?lang=, src/i18n.js); anything else is a static file
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x');
   if (!url.pathname.startsWith('/api/')) return serveStatic(res, url.pathname);
   return withLang(req.headers['x-lang'] || url.searchParams.get('lang'), () => withUser(req, () => withSimNow(req.headers['x-sim-now'] || url.searchParams.get('time'),
-    () => inRound(req.headers['x-round'] || url.searchParams.get('round'), () => dispatch(req, res, url)))));
+    () => inRound(req.headers['x-round'] || url.searchParams.get('round'), () => dispatch(req, res, url))), url));
 });
 server.listen(PORT, () => console.log(`Predstavitve: http://localhost:${PORT}`));
 
