@@ -24,7 +24,7 @@ export async function startServer(env = {}) {
   const port = await freePort();
   const childEnv = { ...process.env, PORT: String(port), DB_PATH: path.join(dir, 'predstavitve.db'), ADMIN_USERS: ADMIN,
     TZ: 'Europe/Ljubljana', ...env };
-  for (const k of ['AUTH_USER_HEADER', 'DISCORD_WEBHOOK_URL', 'GIT_COMMIT']) if (!(k in env)) delete childEnv[k];
+  for (const k of ['AUTH_USER_HEADER', 'AUTH_GROUPS_HEADER', 'AUTH_EMAIL_HEADER', 'ADMIN_GROUPS', 'ADMIN_GROUP', 'AUTH_PROXY_SECRET', 'DISCORD_WEBHOOK_URL', 'GIT_COMMIT']) if (!(k in env)) delete childEnv[k];
   if (!('STAGING' in env)) delete childEnv.STAGING;
   const child = spawn(process.execPath, ['server.js'], { cwd: ROOT, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';

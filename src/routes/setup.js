@@ -29,7 +29,7 @@ route('GET', '/api/meta', () => ({
   staging: STAGING,
   commit: COMMIT,          // git commit the server runs from (null when unknown)
   simulated: !!simNow(),  // staging only: this page simulates a time (?time= → X-Sim-Now)
-  ...currentUser(),       // user: the proxy's Basic auth login (or null), admin: in ADMIN_USERS (src/auth.js),
+  ...currentUser(),       // user / email / groups: who the proxy logged in (or null), admin: ADMIN_USERS / ADMIN_GROUPS (src/auth.js),
                           // admin_simulated: staging page with ?admin=false (X-Sim-Admin) acts as a non-admin
 }));
 

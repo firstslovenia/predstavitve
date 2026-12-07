@@ -50,6 +50,7 @@ Port 3000 is not published.
    reference `refs/heads/release`, compose path `docker-compose.yml` → Deploy.
 4. **Nginx Proxy Manager:** Proxy Host `DOMAIN` → `http://predstavitve:3000`, SSL: new certificate, Force SSL, HTTP/2.
 5. **Update:** stack → **Pull and redeploy**.
+6. **Login:** [docs/authentik.md](docs/authentik.md) (Authentik in front of the app, admins by group).
 
 Volume `predstavitve-data` holds all databases and backups: **keep it**. The image has no data, so on first start import
 a `.db` in Nastavitve.
@@ -67,5 +68,8 @@ a `.db` in Nastavitve.
 | `TZ` | time zone for the daily Discord message and Minili termini (Docker: Europe/Ljubljana) |
 | `DISCORD_WEBHOOK_URL` | fallback webhook when Nastavitve has none; the only one used on staging |
 | `STAGING=1` | staging mode (red header, simulated time with `?time=…`, `[STAGING]` Discord messages) |
-| `ADMIN_USERS` | comma-separated Basic auth user names that are admins (SQL page, full Kdo lahko manjka); `*` = everyone (local only) |
-| `AUTH_USER_HEADER` | optional header in which the reverse proxy sends the logged-in user (e.g. `X-Remote-User`); otherwise the user name from the `Authorization` header is used (Nginx Proxy Manager: access list → Pass Auth to Host) |
+| `ADMIN_USERS` | comma-separated user names that are admins (SQL page, J / opr., Uvozi bazo, full Kdo lahko manjka); `*` = everyone (local only) |
+| `ADMIN_GROUPS` | comma-separated groups whose members are admins (Authentik: `predstavitve-admins`) |
+| `AUTH_USER_HEADER` | header in which the reverse proxy sends the logged-in user (Authentik: `X-authentik-username`); otherwise the user name from the `Authorization` header (Nginx Proxy Manager Basic auth, Pass Auth to Host) |
+| `AUTH_GROUPS_HEADER` / `AUTH_EMAIL_HEADER` | headers with the user's groups / e-mail (Authentik: `X-authentik-groups` / `X-authentik-email`) |
+| `AUTH_PROXY_SECRET` | optional: only requests that carry it in `X-Proxy-Secret` (set by the proxy) are served |

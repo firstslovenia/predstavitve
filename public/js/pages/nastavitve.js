@@ -85,8 +85,9 @@ export default async function pageNastavitve(root) {
     el('p', {}, T('Podatki trenutne runde so v eni datoteki. Prenesi kopijo za varnost ali uvozi prej shranjeno kopijo (zamenja samo to rundo).')),
     el('div', { class: 'controls' },
       el('a', { href: `/api/db/export?round=${meta.round.id}`, download: '' }, el('button', { type: 'button' }, T('Prenesi kopijo baze'))),
-      el('label', {}, T('Uvozi bazo (.db)'), dbFile),
-      el('button', { onclick: importDb }, T('Uvozi'))),
+      // importing replaces the whole round: admins only (the server checks it too)
+      ...(meta.admin ? [el('label', {}, T('Uvozi bazo (.db)'), dbFile), el('button', { onclick: importDb }, T('Uvozi'))]
+        : [el('small', { class: 'status' }, T('Uvoz baze je samo za admine.'))])),
     dbMsg,
   ];
   };

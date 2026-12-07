@@ -708,6 +708,7 @@ export default {
   'Privzete ure': 'Default periods',
   'Za vsak predmet izbereš, ali imajo vse ure dijaka s tem predmetom J = 1 in / ali manjkam. Velja takoj (samo ure s praznim J oz. brez manjkam) in za nove ure ob uvozu ali kopiranju urnika; izklop ur ne spremeni. "/" = proste ure. J lahko nastavljajo samo admini, manjkam vsi.': 'For each subject choose whether all of the student\'s periods with it get J = 1 and / or can miss. It applies right away (only to periods with an empty J / without can miss) and to new periods on a timetable import or copy; turning it off leaves the periods as they are. "/" = free periods. Only admins can set J, anyone can set can miss.',
   'Samo za admine': 'Admins only',
+  'Uvoz baze je samo za admine.': 'Only admins can import a database.',
   ' J in opr. lahko spreminjajo samo admini.': ' Only admins can change J and exc.',
   // Termini → Vnesi razredne ure: subjects as extra alternatives
   '✓ Dodanih {n} ur drugih predmetov kot alternative v {1} oddelkov.': '✓ Added {n} periods of other subjects as alternatives in {1} classes.',

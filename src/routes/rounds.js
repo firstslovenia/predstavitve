@@ -46,7 +46,8 @@ route('DELETE', '/api/rounds/:id', ({ id }) => deleteRound(id));
 
 // ---- the current round's database file ----
 route('GET', '/api/db/export', () => { const f = exportCurrent(); return new FileResponse(f.buffer, f.filename); });
-route('POST', '/api/db/import', (_, body, query) => importCurrent(body, query.get('confirm') === '1'), { raw: true });
+// replaces the whole round's data: admins only (checked before the upload is read)
+route('POST', '/api/db/import', (_, body, query) => importCurrent(body, query.get('confirm') === '1'), { raw: true, admin: true });
 
 // ---- backups in data/backups/ (admins only): list, download, restore into the current round ----
 route('GET', '/api/backups', () => listBackups(), { admin: true });

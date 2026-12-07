@@ -2,6 +2,7 @@
 // restore, Predlagaj razpored apply, "Vsi dijaki ob tej uri"; and the staging-only ?admin=false simulation.
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import os from 'node:os';
 import { ADMIN, USER, seedRound, startServer } from './helpers.js';
 
 // SQL konzola rows are arrays (one per row) in the order of `columns`: the value of the first column of the first row
@@ -134,6 +135,19 @@ describe('admin rules', () => {
     assert.equal(r.status, 403);
   });
 
+  test('Uvozi bazo (POST /api/db/import) is admin only', async () => {
+    const file = await api.ok('GET', '/api/db/export');
+    const send = (user, extra = '') => fetch(`${srv.url}/api/db/import?confirm=1${extra}`, { method: 'POST', body: file,
+      headers: { 'Content-Type': 'application/octet-stream',
+        ...(user ? { Authorization: 'Basic ' + Buffer.from(`${user}:x`).toString('base64') } : {}) } });
+    let r = await send(USER);
+    assert.equal(r.status, 403);
+    assert.equal((await r.json()).error, 'Samo za admine');
+    assert.equal((await send(null)).status, 403);
+    r = await send(ADMIN);
+    assert.equal(r.status, 200, await r.text());
+  });
+
   test('without STAGING, ?admin=false and X-Sim-Admin are ignored', async () => {
     assert.equal((await api.ok('GET', '/api/me?admin=false')).admin, true);
     assert.equal((await api.ok('GET', '/api/me', undefined, { headers: { 'X-Sim-Admin': 'false' } })).admin, true);
@@ -154,5 +168,63 @@ describe('staging: simulated non-admin', () => {
     assert.equal(await sql(api, 'SELECT 1 AS x'), 1);
     // it never makes anyone an admin
     assert.equal((await api.ok('GET', '/api/me?admin=true', undefined, { user: USER })).admin, false);
+  });
+
+  test('Uvozi bazo is refused for a simulated non-admin', async () => {
+    const file = await srv.api.ok('GET', '/api/db/export');
+    const r = await fetch(`${srv.url}/api/db/import?admin=false`, { method: 'POST', body: file, headers: {
+      'Content-Type': 'application/octet-stream', Authorization: 'Basic ' + Buffer.from(`${ADMIN}:x`).toString('base64') } });
+    assert.equal(r.status, 403);
+  });
+});
+
+// Authentik forward auth: Nginx Proxy Manager passes X-authentik-username / -groups / -email (docs/authentik.md)
+describe('Authentik headers', () => {
+  let srv;
+  const ak = (user, groups, extra = {}) => ({ user: null, headers: {
+    ...(user ? { 'X-authentik-username': user } : {}), ...(groups ? { 'X-authentik-groups': groups } : {}), ...extra } });
+  before(async () => {
+    srv = await startServer({ STAGING: '1', AUTH_USER_HEADER: 'X-authentik-username', AUTH_GROUPS_HEADER: 'X-authentik-groups',
+      AUTH_EMAIL_HEADER: 'X-authentik-email', ADMIN_GROUPS: 'predstavitve-admins' });
+  });
+  after(() => srv?.stop());
+
+  test('user, groups and e-mail from the headers; admin by group or ADMIN_USERS', async () => {
+    const { api } = srv;
+    assert.deepEqual(await api.ok('GET', '/api/me', undefined, ak('ana', 'ucitelji|Predstavitve-Admins', { 'X-authentik-email': 'ana@example.org' })),
+      { user: 'ana', email: 'ana@example.org', groups: ['ucitelji', 'Predstavitve-Admins'], admin: true });
+    assert.equal((await api.ok('GET', '/api/me', undefined, ak('bor', 'ucitelji'))).admin, false);
+    assert.equal((await api.ok('GET', '/api/me', undefined, ak(ADMIN, ''))).admin, true);
+    assert.equal((await api('POST', '/api/sql', { sql: 'SELECT 1' }, ak('bor', 'ucitelji'))).status, 403);
+    assert.equal((await api.ok('POST', '/api/sql', { sql: 'SELECT 1 AS x' }, ak('ana', 'predstavitve-admins'))).rows[0][0], 1);
+  });
+
+  test('groups are ignored without the user header (Basic auth fallback)', async () => {
+    const r = await srv.api.ok('GET', '/api/me', undefined, { user: USER, headers: { 'X-authentik-groups': 'predstavitve-admins' } });
+    assert.deepEqual(r, { user: USER, admin: false });
+  });
+
+  test('staging ?admin=false still works with Authentik', async () => {
+    const r = await srv.api.ok('GET', '/api/me?admin=false', undefined, ak('ana', 'predstavitve-admins'));
+    assert.equal(r.admin, false);
+    assert.equal(r.admin_simulated, true);
+  });
+});
+
+describe('AUTH_PROXY_SECRET', () => {
+  let srv;
+  before(async () => { srv = await startServer({ AUTH_PROXY_SECRET: 's3cret' }); });
+  after(() => srv?.stop());
+
+  test('requests from outside need the secret header; local ones (the health check) do not', async t => {
+    assert.equal((await fetch(`${srv.url}/api/me`)).status, 200);
+    // a non-loopback address of this machine stands in for a client that reaches the container directly
+    const ip = Object.values(os.networkInterfaces()).flat().find(i => i.family === 'IPv4' && !i.internal)?.address;
+    if (!ip) { t.skip('no non-loopback IPv4 address'); return; }
+    const remote = srv.url.replace('127.0.0.1', ip);
+    assert.equal((await fetch(`${remote}/api/me`)).status, 403);
+    assert.equal((await fetch(`${remote}/`)).status, 403);
+    assert.equal((await fetch(`${remote}/api/me`, { headers: { 'X-Proxy-Secret': 'wrong!' } })).status, 403);
+    assert.equal((await fetch(`${remote}/api/me`, { headers: { 'X-Proxy-Secret': 's3cret' } })).status, 200);
   });
 });

@@ -66,7 +66,7 @@ src/timetablecheck.js daily Discord message: the day's slots compared with v.syn
 src/sanitize.js      e-mail signature HTML → safe subset (allowlist), HTML → text
 src/i18n.js          server texts: T() / P(), request language (X-Lang), round content language; English in src/i18n-en.js
 src/sqlconsole.js    SQL konzola: read-only run in a worker thread, confirmed changes after a backup
-src/auth.js          user from the proxy's Basic auth (AUTH_USER_HEADER / Authorization), admins (ADMIN_USERS)
+src/auth.js          user from the proxy (Authentik headers / AUTH_USER_HEADER, else Basic auth), admins (ADMIN_USERS / ADMIN_GROUPS)
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
 src/planner.js       Predlagaj razpored (Termini): picks slots + presenters from the students' J / manjkam (preview, apply)
 src/routes/*.js      setup (meta, Nastavitve), rounds (rounds, content language, database file, backups), classes, students,
@@ -80,6 +80,7 @@ test/e2e/            npm run test:e2e (Playwright, Chromium + Firefox) — see T
 .github/workflows/test.yml  CI: both test suites (Chromium + Firefox) and i18n:check
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
 public/js/pages/*.js one module per page
+docs/authentik.md    login with Authentik (stack, provider, NPM forward auth, env variables)
 ```
 
 ## Languages (i18n)
@@ -329,7 +330,7 @@ every request sends it as `X-Round`; without it the server uses the newest round
   migration and WAL-safe swap as Uvozi bazo (`importCurrent`, incl. the 409 confirm for another round's / an old copy),
   the current database saved first as `…-pred-restorom-*.db` (so a restore can be undone); the backup file is not changed.
   Names must match `[A-Za-z0-9._-]+.db` inside `data/backups/` (no paths, no links).
-- **Prenesi kopijo baze / Uvozi bazo** work on the current round. An imported file is checked (SQLite, integrity, tables of
+- **Prenesi kopijo baze / Uvozi bazo** work on the current round (Uvozi bazo admins only). An imported file is checked (SQLite, integrity, tables of
   this app), migrated, and the current database is saved to `data/backups/` first. Each database knows its round
   (`round_info`): a file from another round, or an older one without that, needs a second confirmation.
 
@@ -471,17 +472,24 @@ as big cards: room (largest), teacher and subject on top, presenters below; clas
 
 ### Users and admins
 
-The app has no login of its own: the reverse proxy's Basic auth is in front of it. The page's JS can't read that login,
-so the server works out the user per request (`src/auth.js`): from the header named in `AUTH_USER_HEADER` when it is set
-and filled (the proxy must set / overwrite it, e.g. nginx `proxy_set_header X-Remote-User $remote_user;`), otherwise
-from the user name in `Authorization: Basic …` (the password is not checked; Nginx Proxy Manager passes the header only
-with the access list's **Pass Auth to Host**). Users listed in `ADMIN_USERS` (comma-separated, case ignored; `*` = everyone,
-for local development only) are admins. `GET /api/me` and `GET /api/meta` return `{ user, admin }`. A route registered with
-`route(…, { admin: true })` answers 403 "Samo za admine" to everyone else; this is the real check, the hidden nav link only
-follows it. Trusting these headers is safe only because the app is reachable through the proxy alone (no published port).
+The app has no login of its own: the reverse proxy logs people in. Planned: **Authentik** forward auth through Nginx Proxy
+Manager (setup in `docs/authentik.md`); before that, NPM's Basic auth. The page's JS can't read the login, so the server
+works out the user per request (`src/auth.js`): from the header named in `AUTH_USER_HEADER` when it is set and filled
+(Authentik: `X-authentik-username`; the proxy must set / overwrite it, NPM's snippet does with `proxy_set_header`), with
+groups from `AUTH_GROUPS_HEADER` (`X-authentik-groups`, `|`-separated; read only when the user came from the header) and the
+e-mail from `AUTH_EMAIL_HEADER`; otherwise from the user name in `Authorization: Basic …` (the password is not checked; NPM
+passes it only with the access list's **Pass Auth to Host**). Admins: users in `ADMIN_USERS` (comma-separated, case ignored;
+`*` = everyone, for local development only) or members of a group in `ADMIN_GROUPS` (e.g. `predstavitve-admins`).
+`GET /api/me` and `GET /api/meta` return `{ user, admin }` (+ `email`, `groups` when the proxy sent them). A route registered
+with `route(…, { admin: true })` answers 403 "Samo za admine" to everyone else (before the body is read); this is the real
+check, the hidden nav link only follows it. Trusting these headers is safe only because the app is reachable through the
+proxy alone (no published port). Optional `AUTH_PROXY_SECRET`: every request without it in `X-Proxy-Secret`
+(`AUTH_PROXY_SECRET_HEADER`) gets 403, except from 127.0.0.1 / ::1 (the Docker health check).
 
-Admin only: the SQL page (nav link hidden for others), J / opr. on Dijaki (and J defaults in Privzete ure), and the "Vsi dijaki ob tej uri" list on Kdo lahko manjka, shown
-right away for admins (it used to need `?admin=true`).
+Admin only: the SQL page (nav link hidden for others), J / opr. on Dijaki (and J defaults in Privzete ure), backups /
+restore, **Uvozi bazo** (`POST /api/db/import`; the page shows a note instead of the button), Predlagaj razpored apply and
+the "Vsi dijaki ob tej uri" list on Kdo lahko manjka, shown right away for admins (it used to need `?admin=true`).
+`test/admin.test.js` covers these rules, the Authentik headers and the proxy secret.
 
 ### SQL konzola
 

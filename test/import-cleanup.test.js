@@ -6,7 +6,10 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
-import { ROOT, startServer } from './helpers.js';
+import { ADMIN, ROOT, startServer } from './helpers.js';
+
+// Uvozi bazo is admin only
+const asAdmin = { Authorization: 'Basic ' + Buffer.from(`${ADMIN}:x`).toString('base64') };
 
 // The modules read DB_PATH when they are imported: point it at a temporary folder first
 const dir = mkdtempSync(path.join(os.tmpdir(), 'predstavitve-unit-'));
@@ -80,7 +83,7 @@ describe('Uvozi bazo with NULL teachers', () => {
     const file = path.join(srv.dir, 'upload.db');
     oldDatabase(file);
     const body = readFileSync(file);
-    const send = qs => fetch(`${srv.url}/api/db/import${qs}`, { method: 'POST', body }).then(async r => ({ status: r.status, body: await r.json() }));
+    const send = qs => fetch(`${srv.url}/api/db/import${qs}`, { method: 'POST', body, headers: asAdmin }).then(async r => ({ status: r.status, body: await r.json() }));
 
     const ask = await send('');
     assert.equal(ask.status, 409);
@@ -97,7 +100,7 @@ describe('Uvozi bazo with NULL teachers', () => {
   });
 
   test('a file that is not a database of this app is refused', async () => {
-    const r = await fetch(`${srv.url}/api/db/import`, { method: 'POST', body: Buffer.alloc(200, 1) });
+    const r = await fetch(`${srv.url}/api/db/import`, { method: 'POST', body: Buffer.alloc(200, 1), headers: asAdmin });
     assert.equal(r.status, 400);
   });
 });
