@@ -36,6 +36,8 @@ npm start        # http://localhost:3000
 - Data lives in `data/` (one SQLite file per round + `backups/`). `DB_PATH=/path/to/file.db npm start` puts it elsewhere.
 - A new database starts empty (or from `db/seed.sql`, which is not in git): add data in Nastavitve or import a `.db` there.
 - `npm run db:reset` deletes the first round's database.
+- `npm test` runs the API tests (no install needed); `npm install && npx playwright install chromium firefox && npm run test:e2e`
+  runs the browser tests. GitHub Actions runs both on every push.
 
 ## Deploy (Docker / Portainer)
 

@@ -1,0 +1,44 @@
+# API tests (node --test) and browser smoke tests (Playwright: Chromium and Firefox). Dev tooling only: the Docker image
+# copies neither test/ nor node_modules/.
+name: Tests
+
+on:
+  push:
+    branches: [master, release]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  api:
+    name: API tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22.13', '24']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm test
+      - run: npm run i18n:check
+
+  e2e:
+    name: Browser tests (${{ matrix.browser }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      - run: npm run test:e2e
+        env:
+          E2E_BROWSERS: ${{ matrix.browser }}

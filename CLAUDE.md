@@ -19,13 +19,31 @@ is at the end of this file ("Feature reference"); read it before larger changes 
 
 ## Stack and rules
 - Node 22.13+ (Docker: node:24-alpine), plain `node:http`, `node:sqlite`, vanilla JS ES modules, plain HTML tables.
-- **No npm dependencies and no build step.** Keep it that way.
+- **No npm dependencies and no build step.** Keep it that way. The only devDependency is `playwright` (browser tests);
+  the Docker image copies neither `test/` nor `node_modules/` and never runs `npm install`.
 - `npm start` → http://localhost:3000. `npm run db:reset` deletes the first round's database.
-- `npm test` (`node --test`, `test/`) covers the database migrations only (see Database changes). Verify API changes with
-  curl / small node scripts against a copy of a real database (e.g. `DB_PATH=<scratch>/test.db PORT=3013 npm start`), and
-  UI changes in the browser (no console errors).
+- Run `npm test` after every change (and `npm run test:e2e` after UI changes); add tests for new features and bug fixes.
+  Also check bigger changes against a copy of a real database (e.g. `DB_PATH=<scratch>/test.db PORT=3013 npm start`).
 - Test UI/CSS changes in Firefox too, not only Chromium. If Firefox is missing, install it for Playwright
-  (`npx playwright install firefox`) and check the change there as well.
+  (`npx playwright install firefox`) and check the change there as well (the GitHub Actions run does both).
+
+## Tests
+- `npm test` — API / unit tests with `node --test` (no dependencies), `test/*.test.js`. Each file starts the real
+  `server.js` on a free port with an empty database in a temporary folder (`test/helpers.js`: `startServer()`,
+  `api(method, path, body, { user, round, headers })`, `api.ok(…)` = must be 200, `seedRound()` = a week, 3 teachers,
+  classes R1A / R1B / R2A, 3 students with razredniki). `ADMIN_USERS=admin`: user `admin` is an admin, `dijak` is not,
+  `user: null` = no login. Tests run offline: never call routes that ask v.sync.si or Discord (give students a razrednik,
+  type hours by hand). Files: `admin.test.js` (J / opr., SQL, backups / restore, plan apply, staging `?admin=false`),
+  `rounds.test.js` (wizard, summary, rename / delete, labels, language, Dnevi), `planner.test.js` (Predlagaj razpored),
+  `import-cleanup.test.js` (NULL teachers: `addMissingTeachers`, v12 migration, Uvozi bazo; imports `src/` in-process
+  with `DB_PATH` set first), `smoke.test.js` (every read-only endpoint, static files), `migrations.test.js` (every old
+  schema in `test/fixtures/` up to the current one, see Database changes).
+- `npm run test:e2e` — browser smoke tests, `test/e2e/*.test.js` (Playwright library + `node --test`): every page and
+  Nastavitve sub-page loads without console errors, SL / EN switch, the Nova runda wizard, SQL link only for admins.
+  First `npm install` and `npx playwright install chromium firefox`. `E2E_BROWSERS=chromium` picks the browsers
+  (default `chromium,firefox`); a browser that isn't installed is skipped locally and fails in CI (`CI` set).
+- GitHub Actions (`.github/workflows/test.yml`) runs both on every push to master / release and on pull requests:
+  API tests on Node 22.13 and 24 plus `npm run i18n:check`, browser tests in Chromium and Firefox.
 
 ## Layout
 ```
@@ -57,7 +75,9 @@ db/schema.sql        tables + views (v_class_slot, v_slot_option, v_student_less
 public/js/main.js    hash router, round switcher, theme, language switcher
 public/js/i18n.js    page texts: T() / P(), LOCALE; English in public/js/i18n-en.js
 scripts/i18n-check.js  npm run i18n:check — texts used with T() / P() that have no English entry
-test/                npm test: migrations.test.js, fixtures/ (old schemas vN + made-up rows, no real data)
+test/                npm test (node --test): API tests, migrations.test.js + fixtures/ (old schemas vN, made-up rows)
+test/e2e/            npm run test:e2e (Playwright, Chromium + Firefox) — see Tests
+.github/workflows/test.yml  CI: both test suites (Chromium + Firefox) and i18n:check
 public/js/{dom,api,meta}.js   el() helper, fetch wrapper + prefs, shared meta / colours / grid
 public/js/pages/*.js one module per page
 ```
