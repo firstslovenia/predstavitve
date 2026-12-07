@@ -1,6 +1,7 @@
 // Presenters of a class, and "pripravljen manjkati" (willing students are put on the presentations held in that hour)
 import { HttpError } from './http.js';
 import { one, q, settings, tx } from './store.js';
+import { T } from './i18n.js';
 
 const count = code => one('SELECT count(*) AS n FROM presenter WHERE class_code = $1', [code]).n;
 const insert = (code, student) => one(`INSERT INTO presenter(class_code, position, student_name)

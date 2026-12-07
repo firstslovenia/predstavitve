@@ -9,7 +9,7 @@ Node 22.13+ (plain `http`, built-in `node:sqlite`) + vanilla JS. No npm dependen
 
 ## What it does
 
-- **Termini, Minili termini, Urnik** — pick each class's slot (filled from v.sync.si), see what is running now and what is done.
+- **Termini, Minili termini, Urnik** — pick each class's slot (filled from v.sync.si), let the app suggest a schedule from the students' J / manjkam, see what is running now and what is done.
 - **Predstavitve, Dijaki, Kdo lahko manjka** — presenters, student timetables (imported from v.sync.si), who is willing to miss an hour.
 - **Opravičevanje, Urnik profesorja, Manjkajoča opravičila** — tables to copy into excuse e-mails.
 - **Checklist, Emaili** — which teachers to write to, e-mail templates, drafts for Thunderbird.

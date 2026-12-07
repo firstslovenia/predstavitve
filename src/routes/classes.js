@@ -3,6 +3,7 @@ import { HttpError, int, required, route, text, updateSql } from '../http.js';
 import { addMissingTeachers, one, q, SETTINGS, settings, teacherNames, tx } from '../store.js';
 import { addPresenter, addWilling, moveClassSlot } from '../presenters.js';
 import { backupCurrent } from '../rounds.js';
+import { applyPlan, makePlan } from '../planner.js';
 import { classHourSlots, classLessons, classSlots, dayTimetable, sameClass } from '../vsync.js';
 import { T } from '../i18n.js';
 
@@ -306,3 +307,14 @@ route('PATCH', '/api/presenters/:id', ({ id }, body) => {
   return row;
 });
 route('DELETE', '/api/presenters/:id', ({ id }) => { q('DELETE FROM presenter WHERE id = $1', [int(id)]); return { ok: true }; });
+
+// ---- Predlagaj razpored (Termini): slots + presenters from the students' timetables (src/planner.js) ----
+// POST /api/plan { presenters, moveConfirmed } — a preview, nothing is saved
+route('POST', '/api/plan', (_, body) => makePlan({ presenters: int(body.presenters), moveConfirmed: !!body.moveConfirmed }));
+// POST /api/plan/apply { fingerprint, presenters, moveConfirmed, withPresenters, classes: [{ code, option_no, presenters }] }
+// — the previewed plan, admin only, backup first
+route('POST', '/api/plan/apply', (_, body) => {
+  if (!text(body.fingerprint)) throw new HttpError(400, T('Najprej ustvari predlog'));
+  return applyPlan({ fingerprint: text(body.fingerprint), presenters: int(body.presenters), moveConfirmed: !!body.moveConfirmed,
+    withPresenters: body.withPresenters !== false, classes: body.classes });
+}, { admin: true });

@@ -3,6 +3,7 @@ import { checkbox, el, input, legend, select, teacherInput, toast, txt } from '.
 import { api, enc, get, pref, setPref } from '../api.js';
 import { loadMeta, meta, optionLabels, optionName, paintColor, stanjeInfo, stanjeLabels, willingText, willingToast } from '../meta.js';
 import { P, T } from '../i18n.js';
+import { planPanel } from './plan.js';
 
 const COMMENT_HINT = T('Komentar: v jutranjem Discord sporočilu in na Trenutno poteka. Začni z ! in pošlje se na Discord še 10 min pred predstavitvijo.');
 
@@ -181,13 +182,15 @@ export default async function pageTermini(root) {
     panel.scrollIntoView({ block: 'nearest' });
   };
 
+  const plan = planPanel(() => pageTermini(root));
   root.replaceChildren(
     el('h2', {}, T('Termini po oddelkih')),
     el('p', {}, T('Oddelke dodajaš in brišeš v '), el('a', { href: '#nastavitve' }, T('Nastavitvah')), T('; tam nastaviš tudi število alternativ, ure in barve stanj. ') +
       T('Ko izbereš dan in uro, se učilnica, predmet in učitelj izpolnijo iz urnika oddelka na v.sync.si (↻ jih prebere znova). ') +
       T('Komentar izbrane opcije je v jutranjem Discord sporočilu in na Trenutno poteka; če se začne z ! (rdeč), se na Discord pošlje še 10 minut pred predstavitvijo.')),
     el('div', { class: 'controls' }, el('button', { onclick: openImport,
-      title: T('Razredne ure vseh oddelkov (in ure izbranih predmetov) na dnevih predstavitev vpiše v prve prazne opcije') }, T('Vnesi razredne ure (RUR) z v.sync.si'))),
+      title: T('Razredne ure vseh oddelkov (in ure izbranih predmetov) na dnevih predstavitev vpiše v prve prazne opcije') }, T('Vnesi razredne ure (RUR) z v.sync.si')), plan.toggle),
+    plan.box,
     report, panel,
     el('table', {},
       el('thead', {},

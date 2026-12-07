@@ -195,4 +195,9 @@ export default {
   'Vsi dnevi morajo biti med začetkom in koncem': 'All days must be between the start and the end',
   'J in opravičilo lahko spreminjajo samo admini': 'Only admins can change J and the excuse',
   'predmet': 'subject',
+
+  // Predlagaj razpored (src/planner.js)
+  'Podatki so se od predogleda spremenili — ustvari predlog znova.': 'The data changed since the preview — create the suggestion again.',
+  'Najprej ustvari predlog': 'Create a suggestion first',
+  'Neveljaven predlog ({code}) — ustvari ga znova.': 'Invalid suggestion ({code}) — create it again.',
 };

@@ -44,6 +44,7 @@ src/i18n.js          server texts: T() / P(), request language (X-Lang), round c
 src/sqlconsole.js    SQL konzola: read-only run in a worker thread, confirmed changes after a backup
 src/auth.js          user from the proxy's Basic auth (AUTH_USER_HEADER / Authorization), admins (ADMIN_USERS)
 src/razredniki.js    razredniki detected from RUR (v.sync.si / imported timetables) and classmates
+src/planner.js       Predlagaj razpored (Termini): picks slots + presenters from the students' J / manjkam (preview, apply)
 src/routes/*.js      setup (meta, rounds, database, Nastavitve), classes, students, reports, checklist, emails, sql
 db/schema.sql        tables + views (v_class_slot, v_slot_option, v_student_lesson, v_presenter_base, v_class, v_presenter); sets PRAGMA user_version
 public/js/main.js    hash router, round switcher, theme, language switcher
@@ -128,7 +129,7 @@ dark theme with violet / cyan gradients and glows (kept per browser).
 
 | Page | Spreadsheet sheet | Data |
 |---|---|---|
-| Termini | Profesorji(editstanje) | `class`, `slot_option` (RUR import with extra subjects, see below); Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
+| Termini | Profesorji(editstanje) | `class`, `slot_option` (RUR import with extra subjects, see below); **Predlagaj razpored** (`POST /api/plan`, `POST /api/plan/apply`, see below); Stanje cell in the stanje's colour, Izbrana opcija blue (primarna) / orange (alternativa) / red (rabimo najdit alternativo), chosen option bold when the stanje is potrjeno |
 | Minili termini | — | `GET /api/passed`, `GET /api/current`, `POST /api/classes/:code/done` |
 | Predstavitve | Predstavitve(editdijaki) | `presenter`, views `v_presenter`, `v_class` (counts, status) |
 | Urnik | Urnik | `GET /api/schedule`, `GET /api/schedule-presenters` — hours with 2+ presentations are blue (⚠ N hkrati); clicking an hour opens a panel (✕ / Esc closes it) with each presentation's room, teacher, subject, stanje, comment and its presenters (oddelek, their lesson then, excused / Jaka; a name opens Urnik dijaka) |
@@ -365,6 +366,31 @@ into the first empty options (`POST /api/classes/import-rur` `{ subjects, previe
 `src/vsync.js`). **Predogled** (`preview: true`) writes nothing and lists the new options per class, what doesn't fit and
 how many alternatives would be needed (`need`); **Po potrebi povečaj Največ alternativ** (`raise`, default on) raises the
 limit to that, at most 10. **Vnesi v opcije** then backs up and writes. Without `subjects` the import is RUR only, as before.
+
+### Termini: Predlagaj razpored
+
+**Predlagaj razpored** (`public/js/pages/plan.js`, `src/planner.js`) proposes every class's chosen option and its presenters
+from what is entered: the classes' options (day + period) and the students' timetables. A **presentation** is one class
+(oddelek) in one of its own options; a student can present it when they have **manjkam = 1** and **J = 1** at that hour
+(a free hour `/` counts as J = 1, as in `v_presenter_base`). Goals, in this order (weighted sum, `W` in `src/planner.js`):
+1 at most one presentation per hour · 2 every presentation has at least one such student · 3 at least 2 presenters (an
+hour with only one such student counts as worse) · 4 least waiting: hours a presenter is at school with neither a lesson
+nor a presentation, compared with their day without presentations (before the first / after the last lesson adds, a free
+hour between lessons used for a presentation removes) · 5 fewest presenters missing a lesson · then the primary option,
+then the current choice. **Predavateljev na predstavitev** (default 2, at most Največ predavateljev) caps the presenters
+picked per presentation (best first: least added waiting, a free hour, fewest presentations so far). Classes whose stanje
+is potrjeno / opravljeno keep their slot and presenters (they still take their hour) unless **Premakni tudi potrjene**;
+classes with no option with a day and period are left out. Search: hill climbing (single moves, then chains of up to 3
+classes, e.g. two swapping hours) from seeded starts, the first a largest matching of classes to free hours, so the
+fewest clashes possible (`min_clash`, shown when clashes can't be avoided); time limit 2.5 s.
+
+`POST /api/plan` `{ presenters, moveConfirmed }` only previews (nothing saved): per class the current and proposed slot,
+presenters (with lesson / free, added waiting), students willing then and clashes, totals and a `fingerprint` of the
+data. `POST /api/plan/apply` (admin) `{ fingerprint, presenters, moveConfirmed, withPresenters, classes: [{ code,
+option_no, presenters }] }` saves exactly the previewed plan: 409 when the data changed since (fingerprint), 400 when an
+entry is invalid (locked class, unknown option, a presenter not willing then); the database goes to
+`data/backups/…-pred-razporedom-*.db` first. With `withPresenters` the plan's presenters replace the class's presenters;
+**Uporabi samo termine** changes only the chosen options and a moved class gets the students willing then (as on Termini).
 
 ### Kdo lahko manjka: unconfirmed classes
 

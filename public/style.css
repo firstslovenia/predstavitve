@@ -404,3 +404,11 @@ html[data-theme="aurora"] .subnav a { border-left: 0; padding: 4px 12px; }
 .rur-preview td { vertical-align: top; }
 .rur-slot { display: inline-block; margin: 1px 6px 1px 0; padding: 0 4px; border-radius: 3px; background: var(--opt-alt); white-space: nowrap; font-size: 13px; }
 .rur-slot.rur { background: var(--opt-primary); font-weight: 600; }
+/* Predlagaj razpored (Termini) */
+.plan { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; margin-bottom: 12px; }
+.plan h3 { margin: 0 0 4px; }
+.plan-sum { margin: 6px 0; padding-left: 1.2em; }
+.plan-sum .ok { color: var(--willing); }
+.plan .bad, .plan-sum .bad { color: var(--del); font-weight: 600; }
+.plan-sum .warn { color: var(--orange); font-weight: 600; }
+.plan-locked { opacity: .65; }
