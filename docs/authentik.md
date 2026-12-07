@@ -38,6 +38,8 @@ services:
   postgresql:
     image: docker.io/library/postgres:16-alpine
     restart: unless-stopped
+    labels:
+      - wud.watch=false     # What's Up Docker must not update it to a new major version (18+ can't read this volume)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -d $${POSTGRES_DB} -U $${POSTGRES_USER}"]
       start_period: 20s
