@@ -32,8 +32,11 @@ is at the end of this file ("Feature reference"); read it before larger changes 
   `server.js` on a free port with an empty database in a temporary folder (`test/helpers.js`: `startServer()`,
   `api(method, path, body, { user, round, headers })`, `api.ok(…)` = must be 200, `seedRound()` = a week, 3 teachers,
   classes R1A / R1B / R2A, 3 students with razredniki). `ADMIN_USERS=admin`: user `admin` is an admin, `dijak` is not,
-  `user: null` = no login. Tests run offline: never call routes that ask v.sync.si or Discord (give students a razrednik,
-  type hours by hand). Files: `admin.test.js` (J / opr., SQL, backups / restore, plan apply, staging `?admin=false`),
+  `user: null` = no login. Tests run offline: never call routes that ask the real v.sync.si or Discord (give students a
+  razrednik, type hours by hand); for v.sync.si routes start `startFakeVsync()` (a fake easistent-tt `/all?week=N`) and
+  pass its URL as `EATT_URL` (see `vsync-import.test.js`: teacher matching, no NULL teachers, cancelled lessons, groups,
+  re-import, RUR import + extra subjects, unreachable → 502). Queries use `$N` placeholders that `q()` turns into plain `?`
+  (node:sqlite before Node 22.14 can't bind numbered `?N`); CI runs Node 22.13 to catch that. Files: `admin.test.js` (J / opr., SQL, backups / restore, plan apply, staging `?admin=false`),
   `rounds.test.js` (wizard, summary, rename / delete, labels, language, Dnevi), `planner.test.js` (Predlagaj razpored),
   `import-cleanup.test.js` (NULL teachers: `addMissingTeachers`, v12 migration, Uvozi bazo; imports `src/` in-process
   with `DB_PATH` set first), `smoke.test.js` (every read-only endpoint, static files), `migrations.test.js` (every old

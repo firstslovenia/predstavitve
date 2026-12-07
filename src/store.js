@@ -3,10 +3,14 @@ import { currentDb } from './rounds.js';
 import { contentLangOf, withLang } from './i18n.js';
 import { getSetting, setSetting } from './settings.js';
 
-// q(sql, params) → rows. Queries use $1, $2 … placeholders (SQLite's ?1, ?2 …); booleans are stored as 1 / 0.
+// q(sql, params) → rows. Queries use $1, $2 … placeholders; booleans are stored as 1 / 0.
+// Each $N becomes a plain ? with its value repeated in order: node:sqlite before Node 22.14 skips numbered ?N
+// placeholders when binding positional values ("column index out of range"), so ?N can't be used.
 const toSqlite = v => (v === undefined ? null : typeof v === 'boolean' ? (v ? 1 : 0) : v);
 export function q(sql, params = []) {
-  return currentDb().prepare(sql.replace(/\$(\d+)/g, '?$1')).all(...params.map(toSqlite)).map(r => ({ ...r }));
+  const values = [];
+  const text = sql.replace(/\$(\d+)/g, (_, n) => { values.push(toSqlite(params[n - 1])); return '?'; });
+  return currentDb().prepare(text).all(...values).map(r => ({ ...r }));
 }
 export const one = (sql, params) => q(sql, params)[0];
 
